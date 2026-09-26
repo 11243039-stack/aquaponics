@@ -1,0 +1,132 @@
+import threading
+import time
+
+import requests
+from datetime import datetime
+
+from db.repos import log_room_event
+from detection.config import ACTIVE_START, ACTIVE_END, CHAT_ID, TELEGRAM_TOKEN
+from .config import CAM_LABELS, ENTER_NOTIFY_COOLDOWN
+from .rules import access_rules_cache
+
+last_telegram_sent = 0
+telegram_thread_pool = []
+max_telegram_threads = 3
+
+_last_enter_notify = {}
+_enter_notify_lock = threading.Lock()
+
+
+def send_telegram_notification(message, image_path=None):
+    """Send notification to Telegram in a separate thread with rate limiting"""
+    global telegram_thread_pool, max_telegram_threads
+
+    # Clean up finished threads
+    telegram_thread_pool = [t for t in telegram_thread_pool if t.is_alive()]
+
+    # Check if we have too many active threads
+    if len(telegram_thread_pool) >= max_telegram_threads:
+        print("⚠️ TELEGRAM: 太多活躍線程，跳過此次發送")
+        return
+
+    def send_async():
+        try:
+            if image_path:
+                url = f"https://api.telegram.org/bot{TELEGRAM_TOKEN}/sendPhoto"
+                with open(image_path, "rb") as img:
+                    response = requests.post(url,
+                        data={"chat_id": CHAT_ID, "caption": message},
+                        files={"photo": img}, timeout=15)
+                if response.status_code == 200:
+                    print("✅ TELEGRAM: 圖片通知發送成功")
+                else:
+                    print(f"❌ TELEGRAM: 發送失敗，狀態碼: {response.status_code}")
+            else:
+                url = f"https://api.telegram.org/bot{TELEGRAM_TOKEN}/sendMessage"
+                response = requests.post(url,
+                    data={"chat_id": CHAT_ID, "text": message}, timeout=10)
+                if response.status_code == 200:
+                    print("✅ TELEGRAM: 文字通知發送成功")
+                else:
+                    print(f"❌ TELEGRAM: 發送失敗，狀態碼: {response.status_code}")
+        except Exception as e:
+            print(f"❌ TELEGRAM: 發送失敗 - {e}")
+        finally:
+            try:
+                telegram_thread_pool.remove(threading.current_thread())
+            except ValueError:
+                pass
+
+    # Send in background thread to avoid blocking
+    thread = threading.Thread(target=send_async, daemon=True)
+    telegram_thread_pool.append(thread)
+    thread.start()
+
+
+def _do_notify_unknown_left(cam_id):
+    """Send notification when a previously-alerted unknown person has left the room."""
+    ts = datetime.now().strftime("%Y/%m/%d %H:%M:%S")
+    cam_label = CAM_LABELS.get(cam_id, str(cam_id))
+    msg = (f"✅ 不明人士已離開\n"
+           f"📷 攝影機: {cam_label}\n"
+           f"🕐 {ts}\n"
+           f"📍 IoT Lab")
+    send_telegram_notification(msg)
+    print(f"✅ UNKNOWN LEFT: cam{cam_id} — ไม่มีบุคคลนิรนามในห้องอีกต่อไป")
+
+
+def _do_notify_enter(name, face_folder):
+    # Debounce: skip Telegram if notified recently for same person
+    with _enter_notify_lock:
+        last = _last_enter_notify.get(face_folder, 0)
+        if time.time() - last < ENTER_NOTIFY_COOLDOWN:
+            log_room_event("ENTER", name, face_folder, 1)
+            print(f"🚪 ENTER logged: {name} (Telegram skipped — cooldown)")
+            return
+        _last_enter_notify[face_folder] = time.time()
+
+    ts  = datetime.now().strftime("%Y/%m/%d %H:%M:%S")
+    now_str = datetime.now().strftime("%H:%M")
+
+    # Check authorization status
+    rule = next(
+        (r for r in access_rules_cache if r.get("face_folder") == face_folder),
+        None,
+    )
+    is_active = rule.get("is_active", True) if rule else True
+    start = rule.get("access_start", "00:00") if rule else "00:00"
+    end   = rule.get("access_end",   "23:59") if rule else "23:59"
+    authorized = is_active and (start <= now_str <= end)
+    in_business_hours = ACTIVE_START <= now_str <= ACTIVE_END
+
+    # Case 1: Authorized entry during work hours → no Telegram (dashboard only)
+    if authorized and in_business_hours:
+        log_room_event("ENTER", name, face_folder, 1)
+        print(f"🚪 ENTER logged: {name} (Telegram skipped — work hours)")
+        return
+
+    # Case 2: Authorized but outside work hours → notify after-hours
+    if authorized and not in_business_hours:
+        icon = "⚠️"
+        status_tag = " (非上班時間)"
+    # Case 3: Unauthorized (person deactivated or wrong time slot)
+    else:
+        icon = "🚨"
+        status_tag = " (未授權進入)"
+
+    msg = f"{icon} {name} 進入實驗室{status_tag}\n🕐 {ts}\n📍 IoT Lab"
+    send_telegram_notification(msg)
+    log_room_event("ENTER", name, face_folder, 1)
+    print(f"🚪 ENTER logged: {name}")
+
+
+def _do_notify_exit(name, face_folder, duration_sec):
+    ts   = datetime.now().strftime("%Y/%m/%d %H:%M:%S")
+    mins = int(duration_sec // 60)
+    msg  = (f"🚶 {name} 離開實驗室\n"
+            f"🕐 {ts}\n"
+            f"⏱ 停留 {mins} 分鐘\n"
+            f"📍 IoT Lab")
+    send_telegram_notification(msg)
+    log_room_event("EXIT", name, face_folder, 3)
+    print(f"🚪 EXIT logged: {name} (duration {mins} min)")

@@ -13,3 +13,9 @@ detection/detailed_log.txt
 faces_db/
 .claude/
 *.log
+
+# Scratch / throwaway files (do not commit)
+detector_fixed.py
+debug_poly.py
+package-lock.json
+detection_log_analysis.txt
