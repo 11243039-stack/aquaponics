@@ -4,7 +4,7 @@ import time
 from access_control.state import _cleanup_stale_occupants
 from . import config as cfg
 from . import runtime
-from .log_utils import dprint, iprint
+from .log_utils import _purge_old_logs, dprint, iprint
 
 
 def cleanup_old_captures():
@@ -50,6 +50,12 @@ def cleanup_old_captures():
 
                 # Stale occupant cleanup (safety net)
                 _cleanup_stale_occupants()
+
+                # 每週輪替的舊詳細 log（>7 天）清掉。
+                # 注意：TimedRotatingFileHandler 的 backupCount 對
+                # "detailed_log.txt.YYYY-MM-DD" 這種有點點的檔名失效
+                # (Python bpo-44753 prefix 錯誤)，所以必須靠這裡定期清。
+                _purge_old_logs()
         except Exception as e:
             print(f"⚠️ CLEANUP: {e}")
         time.sleep(300)  # run every 5 min (matches STALE_OCCUPANT_SEC)

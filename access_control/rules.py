@@ -1,7 +1,7 @@
 import time
 
 from db.connection import get_db_connection
-from detection.log_utils import dprint
+from detection.log_utils import dprint, dprint_on_change
 
 access_rules_cache        = []
 access_rules_cache_time   = 0.0
@@ -42,7 +42,14 @@ def _ensure_access_rules():
             for r in rows
         ]
         access_rules_cache_time = time.time()
-        dprint(f"🔄 ACCESS RULES: refreshed ({len(access_rules_cache)} personnel)")
+        # 只在規則真的變動時寫 log（舊寫法每 60s 一行 → 4.7 萬行雜訊）
+        dprint_on_change(
+            "access_rules",
+            tuple((r["face_folder"], r["access_start"], r["access_end"], r["is_active"])
+                  for r in access_rules_cache),
+            f"🔄 ACCESS RULES: refreshed ({len(access_rules_cache)} personnel)",
+            heartbeat=3600,
+        )
     except Exception as e:
         print(f"⚠️ ACCESS RULES: refresh failed - {e}")
     finally:

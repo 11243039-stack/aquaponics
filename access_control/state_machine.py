@@ -4,7 +4,7 @@ from datetime import datetime
 
 from detection import events
 from detection import runtime
-from detection.log_utils import dprint, elog, iprint
+from detection.log_utils import dprint, dprint_on_change, elog, iprint
 from . import config as cfg
 from .notifications import _do_notify_enter, _do_notify_exit
 from . import state as st
@@ -86,9 +86,18 @@ def _phase0_compare_log(face_folder, state, now, *, branch, old_decision):
                                if has_door_ts else 'NO-DATA (needs last_door_seen)')
             else:
                 new_preview = 'STAY (same as old)'
-        dprint(f"⚖️ PHASE0 {face_folder}: branch={branch} old={old_decision} "
-               f"new={new_preview} last_cam={last_cam} zones.json={zones_exist} "
-               f"flags(ZONE={cfg.ZONE_ENFORCE},EXIT={cfg.EXIT_NEW_LOGIC},PEND={cfg.PENDING_ENTER})")
+        # 舊邏輯 vs 新邏輯「結果相同」就不用寫（佔了 99% 的 log 行數）；
+        # 只在兩者有分歧時才留紀錄，這才是 Phase 0 比較的價值。
+        if "same" in new_preview:
+            return
+        dprint_on_change(
+            f"phase0:{face_folder}:{branch}",
+            new_preview,
+            f"⚖️ PHASE0 {face_folder}: branch={branch} old={old_decision} "
+            f"new={new_preview} last_cam={last_cam} zones.json={zones_exist} "
+            f"flags(ZONE={cfg.ZONE_ENFORCE},EXIT={cfg.EXIT_NEW_LOGIC},PEND={cfg.PENDING_ENTER})",
+            heartbeat=15,
+        )
     except Exception as e:
         print(f"⚠️ PHASE0 log failed: {e}")
 
@@ -118,7 +127,18 @@ def unified_state_machine():
                         cam2_solo  = cam2 and cam2_conf >= cfg.CAM2_SOLO_CONFIDENCE
                         yolo_solo  = yolo_seen and yolo_conf >= cfg.CAM2_SOLO_CONFIDENCE
                         cross_conf = cam1 and cam2
-                        dprint(f"🏠 STATE {face_folder}: inside={state['inside']} cam1={cam1}({cam1_conf:.2f}) cam2={cam2}({cam2_conf:.2f}) yolo={yolo_seen}({yolo_conf:.2f}) cam3={cam3} → cam1_solo={cam1_solo}(block={cam2_unknown_block}) cam2_solo={cam2_solo} yolo_solo={yolo_solo} cross={cross_conf}")
+                        # 只在「狀態真的變了」時寫 log：沒人在視野時
+                        # cam/conf 全 0，舊寫法每秒都重複同樣一行 → 2.6M 行
+                        state_sig = (state['inside'], cam1, cam2, yolo_seen, cam3,
+                                     cam1_solo, cam2_solo, yolo_solo, cross_conf,
+                                     cam2_unknown_block,
+                                     round(cam1_conf, 1), round(cam2_conf, 1),
+                                     round(yolo_conf, 1))
+                        dprint_on_change(
+                            f"state:{face_folder}", state_sig,
+                            f"🏠 STATE {face_folder}: inside={state['inside']} cam1={cam1}({cam1_conf:.2f}) cam2={cam2}({cam2_conf:.2f}) yolo={yolo_seen}({yolo_conf:.2f}) cam3={cam3} → cam1_solo={cam1_solo}(block={cam2_unknown_block}) cam2_solo={cam2_solo} yolo_solo={yolo_solo} cross={cross_conf}",
+                            heartbeat=300,
+                        )
                         _phase0_compare_log(face_folder, state, now, branch='ENTER',
                                             old_decision='ENTER' if (cam1_solo or cam2_solo or cross_conf or yolo_solo) else 'STAY')
                         if cam1_solo or cam2_solo or cross_conf or yolo_solo:
@@ -249,6 +269,26 @@ def unified_state_machine():
                         _phase0_compare_log(face_folder, state, now, branch='EXIT',
                                             old_decision=('PENDING' if state.get('exit_pending') else
                                                           ('TRIGGER' if (absent and not at_desk) else 'STAY')))
+                        # 室內者的週期性快照（狀態沒變 → 最多每 5 分鐘一行），
+                        # 取代舊 PHASE0 每秒一行的雜訊，用來追蹤「為什麼沒 EXIT」
+                        _door_age = now - _scalar(state.get('last_door_seen', 0)) \
+                            if _scalar(state.get('last_door_seen', 0)) else -1
+                        _zone_age = now - _scalar(state.get('last_exit_zone_seen', 0)) \
+                            if _scalar(state.get('last_exit_zone_seen', 0)) else -1
+                        _door_active = 0 <= _door_age < cfg.PRESENCE_WINDOW_SEC
+                        _door_cool   = _door_age >= cfg.EXIT_CONFIRM_DELAY_SEC
+                        _zone_active = 0 <= _zone_age < cfg.PRESENCE_WINDOW_SEC
+                        _zone_cool   = _zone_age >= cfg.EXIT_CONFIRM_DELAY_SEC
+                        dprint_on_change(
+                            f"state_exit:{face_folder}",
+                            (last_active_cam, bool(state.get('exit_pending')), at_desk, absent,
+                             _door_active, _door_cool, _zone_active, _zone_cool),
+                            f"🏠 STATE {face_folder}: inside=True last_cam={last_active_cam} "
+                            f"gone={gone_secs:.0f}s door_age={_door_age:.0f}s "
+                            f"exitzone_age={_zone_age:.0f}s pending={state.get('exit_pending')} "
+                            f"at_desk={at_desk}",
+                            heartbeat=300,
+                        )
                         if absent and not at_desk and not state['exit_pending']:
                             state['exit_pending']    = True
                             state['exit_started_at'] = now

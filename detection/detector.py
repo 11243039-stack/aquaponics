@@ -25,7 +25,7 @@ from . import config as cfg
 from . import events
 from . import runtime
 from .face_utils import recognize_face
-from .log_utils import dprint, elog, iprint
+from .log_utils import dprint, dprint_on_change, elog, iprint
 
 # YOLO models
 model = None          # YOLO cam — uses track() (single thread, no lock needed)
@@ -195,6 +195,10 @@ def yolo_capture_loop():
                 capture.yolo_cap = None
                 time.sleep(1)   # extra gap after release before re-open
                 capture.refresh_camera_indices()
+                if capture.YOLO_CAM_IDX is None:
+                    print("⚠️ YOLO CAM: no calibrated index (unplugged?) — waiting")
+                    time.sleep(1)
+                    continue
                 now = time.time()
                 if last_frame_time > 0 and (now - last_frame_time) > 3:
                     print(f"🔄 YOLO CAM (index {capture.YOLO_CAM_IDX}): 強制重新連接 (逾時 {now - last_frame_time:.1f}s)")
@@ -254,11 +258,21 @@ def yolo_capture_loop():
                 with lock:
                     current_person_count = len(last_boxes)
 
-                if last_boxes:
-                    max_c = max(float(b.conf[0]) for b in last_boxes) if last_boxes else 0
-                    iprint(f"🔍 CAM[yolo]: detected {len(last_boxes)} person(s), max_conf={max_c:.2f}")
+                # 人數沒變就不寫（舊寫法每偵一行 → 10 萬行雜訊）
+                n_persons = len(last_boxes)
+                if n_persons:
+                    max_c = max(float(b.conf[0]) for b in last_boxes)
+                    dprint_on_change(
+                        "yolo_presence", n_persons,
+                        f"🔍 CAM[yolo]: detected {n_persons} person(s), max_conf={max_c:.2f}",
+                        heartbeat=300, ip=True,
+                    )
                 else:
-                    dprint(f"🔍 CAM[yolo]: no person detected")
+                    dprint_on_change(
+                        "yolo_presence", 0,
+                        "🔍 CAM[yolo]: no person detected",
+                        heartbeat=300,
+                    )
 
                 # Trigger face recognition every 5 YOLO detections (~1.5 s)
                 if last_boxes and local_count % (detect_every * 5) == 0:
@@ -508,7 +522,11 @@ def face_recognition_loop():
 
                     if not identified:
                         if result["status"] == "unknown":
-                            dprint(f"⏳ TRACK {tid}: not yet identified (buffered {len(buf)} crops)")
+                            dprint_on_change(
+                                f"yolo_track_pending:{tid}", len(buf),
+                                f"⏳ TRACK {tid}: not yet identified (buffered {len(buf)} crops)",
+                                heartbeat=120,
+                            )
 
         # Build latest_face_list from track_identity for dashboard
         with track_buffer_lock:
@@ -633,10 +651,19 @@ def surv_detect_loop(cam_id):
                 time.sleep(cfg.SURV_DETECT_INTERVAL)
                 continue
 
+            # 人數沒變就不寫（舊寫法每 0.5s 一行 → 極大雜訊）
             if raw_boxes:
-                iprint(f"🔍 CAM{cam_id}: detected {len(raw_boxes)} person(s), max_conf={max_conf:.2f}, sharpness={sharpness:.2f}, score={score:.3f}")
+                dprint_on_change(
+                    f"cam{cam_id}_presence", len(raw_boxes),
+                    f"🔍 CAM{cam_id}: detected {len(raw_boxes)} person(s), max_conf={max_conf:.2f}, sharpness={sharpness:.2f}, score={score:.3f}",
+                    heartbeat=300, ip=True,
+                )
             else:
-                dprint(f"🔍 CAM{cam_id}: detected 0 person(s)")
+                dprint_on_change(
+                    f"cam{cam_id}_presence", 0,
+                    f"🔍 CAM{cam_id}: detected 0 person(s)",
+                    heartbeat=300,
+                )
 
             # Track last detection time per camera (for unknown-exit logic)
             if cam_id == 1:
@@ -653,7 +680,11 @@ def surv_detect_loop(cam_id):
                         rec_source = f"best({best_entry[0]:.3f})"
                     else:
                         rec_source = f"current(best_in_buffer={best_entry[0]:.3f}<=0.5)"
-            dprint(f"📸 CAM{cam_id}: frame source={rec_source}, buffer_size={len(best_frame_buffers[cam_id])}")
+            dprint_on_change(
+                f"cam{cam_id}_framesrc", rec_source.split("(")[0],
+                f"📸 CAM{cam_id}: frame source={rec_source}, buffer_size={len(best_frame_buffers[cam_id])}",
+                heartbeat=300,
+            )
 
             # ── Phase 1: ROI spatial filter (log-only) ──
             import json as _json, os as _os
@@ -677,7 +708,10 @@ def surv_detect_loop(cam_id):
                     x1, y1 = poly[i]
                     x2, y2 = poly[(i + 1) % len(poly)]
                     if ((y1 > cy) != (y2 > cy)):
-                        x_intersect = x1 + (cx - x1) * (y2 - y1) / (y2 - y1 + 1e-8)
+                        # ray-casting: หา x ที่เส้นขอบตัดกับแนวนอนที่ cy
+                        # (เดิมใช้ (cx - x1) และตัวคูณ (y2-y1)/(y2-y1) → ผล = cx เสมอ
+                        #  → เงื่อนไข cx < x_intersect แทบไม่เป็นจริง → in_door/in_exit False ตลอด)
+                        x_intersect = x1 + (cy - y1) * (x2 - x1) / (y2 - y1 + 1e-8)
                         if cx < x_intersect:
                             inside = not inside
                 return inside
@@ -693,10 +727,18 @@ def surv_detect_loop(cam_id):
             in_exit_zone = point_in_poly(foot_x, foot_y, exit_poly_px) if exit_poly_px else False
             if cam_id == 1:
                 log_msg = f"KEEP door" if in_door else f"DROP walkway"
-                dprint(f"📍 CAM{cam_id}: foot=({foot_x:.1f},{foot_y:.1f}) in_door={in_door} → {log_msg}")
+                dprint_on_change(
+                    f"cam{cam_id}_zone", in_door,
+                    f"📍 CAM{cam_id}: foot=({foot_x:.1f},{foot_y:.1f}) in_door={in_door} → {log_msg}",
+                    heartbeat=120,
+                )
             elif cam_id == 2:
                 log_msg = f"IN exit zone" if in_exit_zone else f"OUT exit zone"
-                dprint(f"📍 CAM{cam_id}: foot=({foot_x:.1f},{foot_y:.1f}) in_exit={in_exit_zone} → {log_msg}")
+                dprint_on_change(
+                    f"cam{cam_id}_zone", in_exit_zone,
+                    f"📍 CAM{cam_id}: foot=({foot_x:.1f},{foot_y:.1f}) in_exit={in_exit_zone} → {log_msg}",
+                    heartbeat=120,
+                )
             current_frame_in_door = in_door  # <-- store for update_sighting calls
             current_frame_in_exit_zone = in_exit_zone  # <-- store for update_sighting calls
             # ── End Phase 1 log-only ──

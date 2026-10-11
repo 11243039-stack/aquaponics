@@ -32,6 +32,8 @@ Three numbering schemes exist. Web labels are offset by one from logical IDs:
 | 攝影機 4 | `/video_feed/3` | `3` | 出口 (exit) | `SURV_CAM_IDX[3]` |
 
 - Runtime truth = `detection/camera_calibration.json` (USB device-path → role) via `get_calibrated_indices()`. Physical indices change on USB replug; roles follow device paths.
+- **Never guess a camera index** (fixed 2026-09-26): when the calibration file exists, a role whose device path is not currently found resolves to `None` → that camera stays OFFLINE with a warning. The old name-based fallback (which had `Logitech→cam2` while the real box is `Logitech→yolo`, so `yolo` and `cam2` could both land on index 0) now runs ONLY when `camera_calibration.json` is missing (fresh install), maps `Logitech→yolo` + A4tech sorted → `cam1/cam2/cam3`, then auto-saves. Every `cv2.VideoCapture(...)` in `capture.py`/`detector.py` is guarded against `None` and retries every 15–30 loops, so a replugged camera comes back on its own.
+- Measured live indices (MSMF, 2026-09-26): `yolo=0 (Logitech C270), cam1=2, cam2=3, cam3=1`. Re-check: `python -X utf8 -c "import detection.capture as c; print(c.YOLO_CAM_IDX, c.SURV_CAM_IDX)"`.
 - `CAMERA_MAPPING.md` and `camera_device_map.py` printout are STALE — do not trust. Use `python camera_setup.py` (STEP 2) to visually verify which physical camera is on which tile.
 - Runtime backend is `cv2.CAP_MSMF`. Setup/test scripts use `CAP_DSHOW` — indices can differ between backends.
 - Current calibration file maps `yolo`=Logitech (`...1bea6145`), `cam1`=A4tech `...26daa0e0`, `cam2`=A4tech `...19364c92`, `cam3`=A4tech `...2e385a7b`.
@@ -69,12 +71,15 @@ Three numbering schemes exist. Web labels are offset by one from logical IDs:
 ## 9. Run / test
 - `python app.py` (needs `.env`: `TELEGRAM_TOKEN`, `CHAT_ID`, `SECRET_KEY`; MySQL up; `database_setup.sql` applied).
 - `python check_cameras.py` — list working indices. `python camera_setup.py` — visual STEP1 discover / STEP2 verify role mapping.
+- Camera-logic smoke check (no app/DB needed, `-X utf8` because startup prints emoji): `python -X utf8 -c "import detection.capture as c; print(c.YOLO_CAM_IDX, c.SURV_CAM_IDX)"` → must print `0 {1: 2, 2: 3, 3: 1}`; `python -m py_compile detection/camera_utils.py detection/capture.py detection/detector.py`.
 - `python test_db.py`, `python test_cameras.py`, `python test_face_recog.py`, `python test_face_capture.py`, `python test_telegram_all.py`.
 - Captures: `detection/captures/` (`entry_cam1_*`, `exit_cam3_*`, `exit_yolo_*`, `unknown_cam*`). Note: filenames use old role names (`exit_cam3` ≈ exit cam) — verify against web tiles before trusting a filename.
-- Logs: `detection/detailed_log.txt`, `system_events.log`, `detection_log_analysis.txt`.
+- Logs: `detection/detailed_log.txt` — debug log, **1-week retention**: `TimedRotatingFileHandler(when="W0", backupCount=1)` + `LOG_KEEP_DAYS=7` in `detection/log_utils.py` (rolls Mon 00:00, stale file rotated on startup, old `detailed_log.txt.*` purged). `system_events.log` (key events, 2MB×3), `detection_log_analysis.txt`.
+- Log noise rule: repetitive lines MUST go through `dprint_on_change(key, state, msg, heartbeat=…)` (`detection/log_utils.py`) so they write only on state change (+ optional heartbeat). 2026-09-29 the file had reached 561 MB / 3.5M lines (75% per-tick `STATE`, 18% `PHASE0` "same as old") and opened painfully slowly.
 
 ## 10. Rules for next dev
 - Always resolve "which camera" to (web label, logical id, physical index) explicitly — never use a bare number.
+- Never reintroduce a guessed/fallback camera index when `camera_calibration.json` exists — an index pointing at the wrong physical camera silently corrupts ENTER/EXIT. Missing camera must resolve to `None`/offline.
 - Do not edit `camera_calibration.json` by hand unless remapping after a USB move; prefer `camera_setup.py` STEP2 save.
 - State changes only via `update_sighting` → `unified_state_machine` → `record_entry/record_exit`. Don't set `inside` elsewhere except stale cleanup.
 - Face-rec bypasses (vote force, CAM4 proxy) must log with `print`/`elog` including cam id and reason.
@@ -82,7 +87,7 @@ Three numbering schemes exist. Web labels are offset by one from logical IDs:
 
 ## 11. Rollout plan (safe order — adapted from `text/ระบบแนะนำ.md`; NO Redis/Re-ID, in-memory `person_state` is enough)
 
-**Status (2026-09-26): Phases 0–2 DONE, run live, CONFIRMED STABLE by user (system works well). Hotfixes applied (see "Phase 2 hotfixes"): event-capture crash fixed, `EXIT_NEW_LOGIC=True` (enforced) with yolo-desk veto + MIN_STAY guard. Door signal: `CAM1_SEEN_AS_DOOR=True` (face recognized at cam1 = at door). Remaining before Phase 3: verify cam2 `exit` polygon marks correctly (stand at door → check `📍 CAM2: foot=... in_exit=True` in detailed_log.txt). Phase 3 NOT started.**
+**Status (2026-09-26): Phases 0–2 DONE, run live, CONFIRMED STABLE by user (system works well). Hotfixes applied (see "Phase 2 hotfixes"): event-capture crash fixed, `EXIT_NEW_LOGIC=True` (enforced) with yolo-desk veto + MIN_STAY guard. Door signal: `CAM1_SEEN_AS_DOOR=True` (face recognized at cam1 = at door). Camera-index audit done 2026-09-26 (see §3 — no-guess `None` fallback + VideoCapture guards, plain bugfix, no flag, normal mapping unchanged `0 {1:2, 2:3, 3:1}`). Remaining before Phase 3: verify cam2 `exit` polygon marks correctly (stand at door → check `📍 CAM2: foot=... in_exit=True` in detailed_log.txt). Phase 3 NOT started.**
 
 ### Phase 0 — Safety net (no behavior change) ✅ DONE 2026-09-23
 - Add flags in `access_control/config.py`: `ZONE_ENFORCE=False`, `EXIT_NEW_LOGIC=False`, `PENDING_ENTER=False`.

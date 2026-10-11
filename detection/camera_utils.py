@@ -87,48 +87,51 @@ def load_calibration():
 def get_calibrated_indices(auto_calibrate=True):
     """
     Get camera indices using calibration (device path matching).
-    Falls back to name-based sorting if calibration is missing/stale.
-    
-    If auto_calibrate is True and no calibration exists, creates one
-    using name-based sorting.
-    
-    Returns: {'yolo': idx, 'cam1': idx, 'cam2': idx, 'cam3': idx}
-    and the full device list.
+
+    The calibration file is the ONLY source of truth when it exists.
+    A role whose calibrated camera is not currently plugged in is simply
+    omitted (caller sees None) — we never guess an index, because a wrong
+    guess can point two roles at the same physical camera and feed the
+    access-control logic with the wrong room view.
+
+    Name-based bootstrap runs ONLY when no calibration file exists
+    (fresh install). If auto_calibrate is True, that bootstrap mapping
+    is saved as the starting calibration.
+
+    Returns: ({'yolo': idx?, 'cam1': idx?, 'cam2': idx?, 'cam3': idx?},
+              devices)
     """
     devices = get_cameras_with_device_path()
     calibration = load_calibration()
     result = {}
-    
+
     if calibration:
-        # Try to match each role by device path
+        # Match each role by device path (source of truth)
         for role, saved_path in calibration.items():
             found = [d for d in devices if d['device_path'] == saved_path]
             if found:
                 result[role] = found[0]['index']
-    
-    # Fill any missing roles using name-based fallback
-    if len(result) < 4:
+
+        missing = [r for r in ('yolo', 'cam1', 'cam2', 'cam3') if r not in result]
+        if missing:
+            print(f"[camera_utils] WARNING: calibrated camera(s) not found for {missing} "
+                  f"(unplugged or re-enumerated) -> those roles stay OFFLINE until reconnected")
+    else:
+        # Fresh install: bootstrap by device name, then save below.
+        print("[camera_utils] WARNING: no camera_calibration.json — guessing roles by "
+              "device name. Run camera_setup.py to verify/save the real mapping.")
         logitech = [d for d in devices if 'logi' in d['name'].lower() or 'c270' in d['name'].lower()]
         a4tech = [d for d in devices if 'a4tech' in d['name'].lower()]
         a4tech.sort(key=lambda d: d['index'])
         logitech.sort(key=lambda d: d['index'])
-        
-        a4tech_idx = 0
-        for role in ['yolo', 'cam1', 'cam2', 'cam3']:
-            if role in result:
-                continue
-            if role == 'cam2' and logitech:
-                result[role] = logitech[0]['index']
-            elif role == 'yolo' and a4tech_idx < len(a4tech):
-                result[role] = a4tech[a4tech_idx]['index']
-                a4tech_idx += 1
-            elif role == 'cam1' and a4tech_idx < len(a4tech):
-                result[role] = a4tech[a4tech_idx]['index']
-                a4tech_idx += 1
-            elif role == 'cam3' and a4tech_idx < len(a4tech):
-                result[role] = a4tech[a4tech_idx]['index']
-                a4tech_idx += 1
-    
+
+        # yolo = Logitech, cam1/2/3 = A4tech (matches this machine's calibration file)
+        if logitech:
+            result['yolo'] = logitech[0]['index']
+        for i, role in enumerate(['cam1', 'cam2', 'cam3']):
+            if i < len(a4tech):
+                result[role] = a4tech[i]['index']
+
     # Auto-save calibration on first run
     if not calibration and auto_calibrate and len(result) == 4:
         save_calibration(result)
@@ -157,22 +160,21 @@ if __name__ == '__main__':
             print(f"       DevicePath: {d['device_path'][:70]}...")
     
     print("\n" + "-" * 60)
-    print("  Current configuration (from app.py):")
-    print("    yolo → index 2")
-    print("    cam1 → index 3")
-    print("    cam2 → index 0 (Logitech)")
-    print("    cam3 → index 1")
+    mapping, _ = get_calibrated_indices(auto_calibrate=False)
+    print("  Current role → index (live):")
+    for role in ('yolo', 'cam1', 'cam2', 'cam3'):
+        idx = mapping.get(role)
+        name = next((d['name'] for d in devices if d['index'] == idx), 'n/a') if idx is not None else 'n/a'
+        print(f"    {role} → index {idx} ({name})")
     print()
-    
+
     answer = input("  Save this as calibration? (y/N): ").strip().lower()
     if answer == 'y':
-        calibrate_from_current({
-            'yolo': 2,
-            'cam1': 3,
-            'cam2': 0,
-            'cam3': 1,
-        })
-        print("  ✅ Calibration saved!")
+        if len(mapping) < 4:
+            print("  ⚠️ Not all roles resolved — not saving (incomplete mapping).")
+        else:
+            calibrate_from_current(mapping)
+            print("  ✅ Calibration saved!")
     
     print("\n" + "-" * 60)
     mapping, _ = get_calibrated_indices()

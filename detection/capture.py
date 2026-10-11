@@ -32,15 +32,20 @@ surv_online       = {i: False for i in config.SURV_IDS}
 
 
 def refresh_camera_indices():
-    """Update YOLO_CAM_IDX and SURV_CAM_IDX from live camera enumeration."""
+    """Update YOLO_CAM_IDX and SURV_CAM_IDX from live camera enumeration.
+
+    A role whose calibrated camera is not present resolves to None (offline).
+    Never guess an index — a wrong index feeds the wrong room's frames into
+    the access-control logic.
+    """
     global YOLO_CAM_IDX, SURV_CAM_IDX
     try:
         mapping, _ = get_calibrated_indices()
-        YOLO_CAM_IDX = mapping.get('yolo', 0)
+        YOLO_CAM_IDX = mapping.get('yolo')
         SURV_CAM_IDX = {
-            1: mapping.get('cam1', 1),
-            2: mapping.get('cam2', 2),
-            3: mapping.get('cam3', 3),
+            1: mapping.get('cam1'),
+            2: mapping.get('cam2'),
+            3: mapping.get('cam3'),
         }
         print(f"📷 Camera indices refreshed: YOLO={YOLO_CAM_IDX}, "
               f"攝影機={SURV_CAM_IDX}")
@@ -60,6 +65,10 @@ def _flush_camera(cap, n=5):
 def init_yolo_camera():
     """Initialize or reinitialize the YOLO camera."""
     global yolo_cap, yolo_online
+    if YOLO_CAM_IDX is None:
+        yolo_online = False
+        print("  ⚠️  YOLO CAM: no calibrated index (camera unplugged?) — skipping init")
+        return
     try:
         if yolo_cap is not None:
             yolo_cap.release()
@@ -86,7 +95,8 @@ def init_surveillance_cameras():
     for cam_id in config.SURV_IDS:
         phys_idx = SURV_CAM_IDX.get(cam_id)
         if phys_idx is None:
-            print(f"  ⚠️  攝影機 {cam_id}: no index assigned")
+            surv_online[cam_id] = False
+            print(f"  ⚠️  攝影機 {cam_id}: no calibrated index (unplugged?) — skipping init")
             continue
         try:
             if surv_caps.get(cam_id) is not None:
@@ -145,6 +155,10 @@ def surv_capture_loop(cam_id, phys_idx):
                     surv_idle_loops = 0
                     refresh_camera_indices()
                     cur_idx = SURV_CAM_IDX.get(cam_id, phys_idx)
+                    if cur_idx is None:
+                        print(f"⚠️ 攝影機 {cam_id}: no calibrated index (unplugged?) — waiting")
+                        time.sleep(0.5)
+                        continue
                     print(f"🔄 攝影機 {cam_id} (index {cur_idx}): 嘗試重新初始化...")
                     c = cv2.VideoCapture(cur_idx, cv2.CAP_MSMF)
                     if c.isOpened():
@@ -185,6 +199,10 @@ def surv_capture_loop(cam_id, phys_idx):
                 time.sleep(1)   # extra gap after release before re-open
                 refresh_camera_indices()
                 cur_idx = SURV_CAM_IDX.get(cam_id, phys_idx)
+                if cur_idx is None:
+                    print(f"⚠️ CAM{cam_id}: no calibrated index (unplugged?) — waiting")
+                    time.sleep(0.5)
+                    continue
                 new_cap = cv2.VideoCapture(cur_idx, cv2.CAP_MSMF)
                 if new_cap.isOpened():
                     new_cap.set(cv2.CAP_PROP_FRAME_WIDTH, 640)

@@ -6,7 +6,7 @@ import time
 import numpy as np
 import cv2
 from datetime import datetime
-from .log_utils import dprint, iprint
+from .log_utils import dprint, dprint_on_change, iprint
 
 face_lock = threading.Lock()
 FACES_DB = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "faces_db")
@@ -177,7 +177,10 @@ def recognize_face(img_array, access_rules=None, cam_id=None):
             faces = app.get(preprocessed)
 
         if not faces:
-            dprint(f"⚠️ FACE{tag}: no face detected")
+            dprint_on_change(
+                f"face_gate:{cam_id}", "no-face",
+                f"⚠️ FACE{tag}: no face detected", heartbeat=60,
+            )
 
             return _unknown()
 
@@ -185,14 +188,22 @@ def recognize_face(img_array, access_rules=None, cam_id=None):
 
         # Layer 2: face quality gate (per-camera threshold)
         if face.det_score < min_quality:
-            dprint(f"⚠️ FACE{tag}: low quality det_score={face.det_score:.2f} < {min_quality}")
+            dprint_on_change(
+                f"face_gate:{cam_id}", ("low-quality", round(face.det_score, 1)),
+                f"⚠️ FACE{tag}: low quality det_score={face.det_score:.2f} < {min_quality}",
+                heartbeat=60,
+            )
             return _unknown()
 
         # Layer 3: face size gate (soft penalty zone, per-camera min_size)
         fw = face.bbox[2] - face.bbox[0]
         fh = face.bbox[3] - face.bbox[1]
         if fw < min_size or fh < min_size:
-            dprint(f"⚠️ FACE{tag}: too small ({fw:.0f}×{fh:.0f}px < {min_size}px)")
+            dprint_on_change(
+                f"face_gate:{cam_id}", ("too-small", round(fw / 10), round(fh / 10)),
+                f"⚠️ FACE{tag}: too small ({fw:.0f}×{fh:.0f}px < {min_size}px)",
+                heartbeat=60,
+            )
             return _unknown()
         size_penalty = 0.0
         if fw < SOFT_SIZE_THRESHOLD or fh < SOFT_SIZE_THRESHOLD:
