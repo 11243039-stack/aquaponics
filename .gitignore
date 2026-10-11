@@ -8,8 +8,11 @@ venv/
 temp_detection_*.jpg
 detection_log.txt
 detection/camera_calibration.json
+detection/camera_calibration.json.bak
 detection/captures/
+detection/captures_archive/
 detection/detailed_log.txt
+detection/detailed_log.txt.*
 faces_db/
 .claude/
 *.log

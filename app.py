@@ -20,6 +20,7 @@ from detection.detector import lock
 from detection.face_utils import (
     save_face_image, delete_face_folder, list_face_photos,
     get_first_photo_path, delete_face_photo, analyze_face_for_guide,
+    face_photo_path, is_reserved_name,
 )
 from detection.log_utils import elog
 from db import config as dbconfig
@@ -32,9 +33,17 @@ from access_control.rules import _ts_fmt, _ensure_access_rules, invalidate_rules
 
 app = Flask(__name__)
 import os as _os
+import secrets as _secrets
 from dotenv import load_dotenv as _load_dotenv
 _load_dotenv()
-app.secret_key = _os.getenv('SECRET_KEY', 'aquatic_secret_key_2024')
+# 不再用寫死的預設 key（任何人都能用它偽造 session）。
+# .env 沒設 SECRET_KEY → 每次啟動產生隨機 key：系統照常運作，只是重啟後需重新登入。
+app.secret_key = _os.getenv('SECRET_KEY') or _secrets.token_hex(32)
+if not _os.getenv('SECRET_KEY'):
+    print("⚠️ SECURITY: SECRET_KEY not set in .env — using a random key (sessions reset on restart)")
+
+APP_DIR      = _os.path.dirname(_os.path.abspath(__file__))
+CAPTURES_DIR = _os.path.join(APP_DIR, "detection", "captures")
 
 VALID_TANKS = dbconfig.VALID_TANKS
 
@@ -189,8 +198,11 @@ def get_detection_stats():
 @login_required
 def reset_room_state():
     """Clear all in-memory room state + DB occupants log."""
+    closed = []   # 重置前仍在室內的人 → 補記 EXIT，否則 log/歷史紀錄只剩 ENTER 沒有 EXIT
     with st.person_state_lock:
-        for state in st.person_state.values():
+        for ff, state in st.person_state.items():
+            if state.get('inside'):
+                closed.append((ff, state.get('name')))
             state['inside']          = False
             state['entered_at']      = None
             state['entered_at_timestamp'] = None
@@ -200,6 +212,9 @@ def reset_room_state():
                 state['last_seen'][k] = 0
     with st.occupancy_lock:
         st.room_occupants.clear()
+    for ff, name in closed:
+        repos.log_room_event("EXIT", name, ff, 0)
+        elog(f"🚪 EXIT  | {name} | manual room reset")
     try:
         conn = get_db_connection()
         with conn.cursor() as cur:
@@ -602,6 +617,7 @@ def get_tank_sensor_data(tank_id):
 
 
 @app.route('/api/sensor-history/<int:hours>')
+@login_required
 def get_sensor_history(hours):
     connection = get_db_connection()
     try:
@@ -730,7 +746,11 @@ def add_personnel():
     if not name:
         return jsonify({"error": "請填寫姓名"}), 400
 
-    face_folder = re.sub(r'[\\/:*?"<>| ]', "_", employee_id or name).strip("_") or "person"
+    # 資料夾名只留字母/數字/底線/連字號（\w 含中文、泰文等）。
+    # 舊寫法沒擋 '.' → 姓名 '..' 會變成 faces_db/.. → 刪除該人員時 rmtree 整個專案。
+    face_folder = re.sub(r'[^\w\-]', "_", employee_id or name).strip("_") or "person"
+    if is_reserved_name(face_folder):   # NUL / CON / COM1 … 不能當資料夾名
+        face_folder = f"{face_folder}_person"
 
     conn = get_db_connection()
     try:
@@ -742,6 +762,21 @@ def add_personnel():
                 )
                 if cur.fetchone():
                     return jsonify({"error": "員工編號已存在"}), 409
+            # 同名又沒填員工編號 → 會算出同一個資料夾，刪掉其中一人就會連另一人的照片一起刪。
+            # 也要檢查磁碟：faces_db 裡沒有 DB 紀錄的舊資料夾（或只差大小寫，Windows 視為同一個）
+            # 若被沿用，新舊兩人的照片會合成同一個身分。
+            base_folder, n = face_folder, 2
+            while True:
+                cur.execute(
+                    "SELECT id FROM authorized_personnel WHERE face_folder = %s",
+                    (face_folder,)
+                )
+                in_db = cur.fetchone() is not None
+                on_disk = os.path.isdir(os.path.join(APP_DIR, "faces_db", face_folder))
+                if not in_db and not on_disk:
+                    break
+                face_folder = f"{base_folder}_{n}"
+                n += 1
             cur.execute(
                 "INSERT INTO authorized_personnel "
                 "(name, employee_id, role, face_folder, access_start, access_end) "
@@ -918,9 +953,9 @@ def get_personnel_photo_by_name(person_id, filename):
             row = cur.fetchone()
         if not row:
             return jsonify({"error": "Not found"}), 404
-        safe = os.path.basename(filename)
-        photo_path = os.path.join("faces_db", row["face_folder"], safe)
-        if os.path.exists(photo_path):
+        # face_photo_path 會擋掉不安全的 face_folder（例如 '..' → 會讀到專案根目錄的 .env）
+        photo_path = face_photo_path(row["face_folder"], filename)
+        if photo_path:
             return send_file(photo_path)
         return jsonify({"error": "Photo not found"}), 404
     except Exception as e:
@@ -1074,8 +1109,11 @@ def history_page():
 @app.route('/detection-image/<filename>')
 @login_required
 def serve_detection_image(filename):
-    path = os.path.join("detection", "captures", filename)
-    if os.path.exists(path):
+    # Windows 上 '..\..\.env' 不含 '/'，Flask 路由照收 → 必須自己擋路徑穿越
+    safe = os.path.basename(filename)
+    path = os.path.realpath(os.path.join(CAPTURES_DIR, safe))
+    inside = os.path.normcase(os.path.dirname(path)) == os.path.normcase(os.path.realpath(CAPTURES_DIR))
+    if safe and inside and os.path.isfile(path):
         return send_file(path)
     return jsonify({'error': 'Image not found'}), 404
 

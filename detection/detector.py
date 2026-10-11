@@ -25,7 +25,7 @@ from . import config as cfg
 from . import events
 from . import runtime
 from .face_utils import recognize_face
-from .log_utils import dprint, dprint_on_change, elog, iprint
+from .log_utils import dprint, dprint_on_change, elog, iprint, log_error
 
 # YOLO models
 model = None          # YOLO cam — uses track() (single thread, no lock needed)
@@ -252,6 +252,7 @@ def yolo_capture_loop():
                         last_track_ids.append(tid)
                 except Exception as e:
                     print(f"❌ AI DETECTION: {e}")
+                    log_error("yolo_detect", f"❌ YOLO | detection error {type(e).__name__}: {e}")
                     last_boxes = []
                     last_track_ids = []
 
@@ -367,6 +368,7 @@ def yolo_capture_loop():
                 time.sleep(sleep_t)
         except Exception as e:
             print(f"❌ YOLO CAPTURE LOOP CRASHED: {e}")
+            log_error("yolo_loop", f"❌ YOLO | capture loop error {type(e).__name__}: {e}")
             time.sleep(1)
 
 
@@ -430,125 +432,132 @@ def face_recognition_loop():
     global face_recognition_ran_once
 
     while runtime.running:
-        img     = None
-        items   = []   # list of (track_id, box)
+        try:
+            img     = None
+            items   = []   # list of (track_id, box)
 
-        with face_pending_lock:
-            if face_pending_frame is not None and face_pending_items:
-                img   = face_pending_frame.copy()
-                items = list(face_pending_items)
-                face_pending_frame = None
-                face_pending_items = []
+            with face_pending_lock:
+                if face_pending_frame is not None and face_pending_items:
+                    img   = face_pending_frame.copy()
+                    items = list(face_pending_items)
+                    face_pending_frame = None
+                    face_pending_items = []
 
-        if img is None:
-            face_work_event.wait(timeout=0.5)
-            continue
+            if img is None:
+                face_work_event.wait(timeout=0.5)
+                continue
 
-        face_work_event.clear()
+            face_work_event.clear()
 
-        _ensure_access_rules()
+            _ensure_access_rules()
 
-        now = time.time()
+            now = time.time()
 
-        with track_buffer_lock:
-            # Mark all current tracks as seen
-            for tid, _ in items:
-                if tid is not None:
-                    track_last_seen[tid] = now
+            with track_buffer_lock:
+                # Mark all current tracks as seen
+                for tid, _ in items:
+                    if tid is not None:
+                        track_last_seen[tid] = now
 
-            for tid, box in items:
-                if tid is None:
-                    continue
+                for tid, box in items:
+                    if tid is None:
+                        continue
 
-                # Already identified → no need to re-recognize
-                if tid in track_identity:
-                    continue
+                    # Already identified → no need to re-recognize
+                    if tid in track_identity:
+                        continue
 
-                # Record first-seen for deferred unknown alert
-                if tid not in track_first_seen:
-                    track_first_seen[tid] = now
+                    # Record first-seen for deferred unknown alert
+                    if tid not in track_first_seen:
+                        track_first_seen[tid] = now
 
-                # Crop head region from current frame
-                face_img, ok = _crop_face_from_box(img, box)
-                if not ok:
-                    continue
+                    # Crop head region from current frame
+                    face_img, ok = _crop_face_from_box(img, box)
+                    if not ok:
+                        continue
 
-                # Try recognize on the current crop
-                result = recognize_face(face_img, access_rules_cache, cam_id=0)
-                name   = result.get("name")
-                status = result.get("status", "unknown")
+                    # Try recognize on the current crop
+                    result = recognize_face(face_img, access_rules_cache, cam_id=0)
+                    name   = result.get("name")
+                    status = result.get("status", "unknown")
 
-                if name and status != "unknown":
-                    # ✅ Identified!
-                    track_identity[tid] = result
-                    track_crop_buffer.pop(tid, None)  # clear buffer
-                    track_first_seen.pop(tid, None)   # cancel pending unknown alert
-                    elog(f"👁  YOLO | {name} ({status}) conf={result.get('confidence',0):.2f}")
-                    # Feed into state machine
-                    folder = next(
-                        (r["face_folder"] for r in access_rules_cache if r["name"] == name),
-                        name,
-                    )
-                    update_sighting(folder, name, 'yolo', confidence=result.get("confidence", 0.0),
-                                                in_door=current_frame_in_door)
-                    update_occupancy_last_seen(name)
+                    if name and status != "unknown":
+                        # ✅ Identified!
+                        track_identity[tid] = result
+                        track_crop_buffer.pop(tid, None)  # clear buffer
+                        track_first_seen.pop(tid, None)   # cancel pending unknown alert
+                        elog(f"👁  YOLO | {name} ({status}) conf={result.get('confidence',0):.2f}")
+                        # Feed into state machine
+                        folder = next(
+                            (r["face_folder"] for r in access_rules_cache if r["name"] == name),
+                            name,
+                        )
+                        update_sighting(folder, name, 'yolo', confidence=result.get("confidence", 0.0),
+                                                    in_door=current_frame_in_door)
+                        update_occupancy_last_seen(name)
+                    else:
+                        # ❌ Not identified yet → save crop to buffer for retry later
+                        buf = track_crop_buffer.setdefault(tid, [])
+                        buf.append(face_img)
+                        if len(buf) > cfg.TRACK_BUFFER_SIZE:
+                            buf.pop(0)
+
+                        # Try ALL buffered crops — maybe an older frame had a better angle
+                        identified = False
+                        for idx, old_crop in enumerate(buf):
+                            result2 = recognize_face(old_crop, access_rules_cache, cam_id=0)
+                            name2   = result2.get("name")
+                            status2 = result2.get("status", "unknown")
+                            if name2 and status2 != "unknown":
+                                track_identity[tid] = result2
+                                track_crop_buffer.pop(tid, None)
+                                track_first_seen.pop(tid, None)  # cancel pending unknown
+                                print(f"✅ TRACK {tid}: identified via buffer[{idx}] as {name2} ({status2})")
+                                folder = next(
+                                    (r["face_folder"] for r in access_rules_cache if r["name"] == name2),
+                                    name2,
+                                )
+                                update_sighting(folder, name2, 'yolo', confidence=result2.get("confidence", 0.0),
+                                                    in_door=current_frame_in_door)
+                                update_occupancy_last_seen(name2)
+                                identified = True
+                                break
+
+                        if not identified:
+                            if result["status"] == "unknown":
+                                dprint_on_change(
+                                    f"yolo_track_pending:{tid}", len(buf),
+                                    f"⏳ TRACK {tid}: not yet identified (buffered {len(buf)} crops)",
+                                    heartbeat=120,
+                                )
+
+            # Build latest_face_list from track_identity for dashboard
+            with track_buffer_lock:
+                current_tracks = track_identity.copy()
+            now_str = datetime.now().strftime("%Y/%m/%d %H:%M:%S")
+            with st.latest_face_lock:
+                if current_tracks:
+                    st.latest_face_list = [
+                        {
+                            "name":        r.get("name"),
+                            "status":      r.get("status", "unknown"),
+                            "confidence":  r.get("confidence", 0.0),
+                            "detected_at": now_str,
+                        }
+                        for r in current_tracks.values()
+                    ]
                 else:
-                    # ❌ Not identified yet → save crop to buffer for retry later
-                    buf = track_crop_buffer.setdefault(tid, [])
-                    buf.append(face_img)
-                    if len(buf) > cfg.TRACK_BUFFER_SIZE:
-                        buf.pop(0)
+                    st.latest_face_list = []
 
-                    # Try ALL buffered crops — maybe an older frame had a better angle
-                    identified = False
-                    for idx, old_crop in enumerate(buf):
-                        result2 = recognize_face(old_crop, access_rules_cache, cam_id=0)
-                        name2   = result2.get("name")
-                        status2 = result2.get("status", "unknown")
-                        if name2 and status2 != "unknown":
-                            track_identity[tid] = result2
-                            track_crop_buffer.pop(tid, None)
-                            track_first_seen.pop(tid, None)  # cancel pending unknown
-                            print(f"✅ TRACK {tid}: identified via buffer[{idx}] as {name2} ({status2})")
-                            folder = next(
-                                (r["face_folder"] for r in access_rules_cache if r["name"] == name2),
-                                name2,
-                            )
-                            update_sighting(folder, name2, 'yolo', confidence=result2.get("confidence", 0.0),
-                                                in_door=current_frame_in_door)
-                            update_occupancy_last_seen(name2)
-                            identified = True
-                            break
+            _cleanup_stale_tracks()
 
-                    if not identified:
-                        if result["status"] == "unknown":
-                            dprint_on_change(
-                                f"yolo_track_pending:{tid}", len(buf),
-                                f"⏳ TRACK {tid}: not yet identified (buffered {len(buf)} crops)",
-                                heartbeat=120,
-                            )
-
-        # Build latest_face_list from track_identity for dashboard
-        with track_buffer_lock:
-            current_tracks = track_identity.copy()
-        now_str = datetime.now().strftime("%Y/%m/%d %H:%M:%S")
-        with st.latest_face_lock:
-            if current_tracks:
-                st.latest_face_list = [
-                    {
-                        "name":        r.get("name"),
-                        "status":      r.get("status", "unknown"),
-                        "confidence":  r.get("confidence", 0.0),
-                        "detected_at": now_str,
-                    }
-                    for r in current_tracks.values()
-                ]
-            else:
-                st.latest_face_list = []
-
-        _cleanup_stale_tracks()
-
-        face_recognition_ran_once = True
+            face_recognition_ran_once = True
+        except Exception as e:
+            # 舊版這個迴圈沒有 try/except：任何一個例外（update_sighting、_cleanup_stale_tracks、
+            # 名單建構…）都會讓 攝影機 1 的人臉辨識 thread 永久停止，而且只留在 console。
+            print(f"❌ FACE LOOP (yolo): {e}")
+            log_error("face_loop", f"❌ YOLO | face recognition loop error {type(e).__name__}: {e}")
+            time.sleep(1)
 
 
 def surv_detect_loop(cam_id):
@@ -709,8 +718,9 @@ def surv_detect_loop(cam_id):
                     x2, y2 = poly[(i + 1) % len(poly)]
                     if ((y1 > cy) != (y2 > cy)):
                         # ray-casting: หา x ที่เส้นขอบตัดกับแนวนอนที่ cy
-                        # (เดิมใช้ (cx - x1) และตัวคูณ (y2-y1)/(y2-y1) → ผล = cx เสมอ
-                        #  → เงื่อนไข cx < x_intersect แทบไม่เป็นจริง → in_door/in_exit False ตลอด)
+                        # (เดิมใช้ (cx - x1) และตัวคูณ (y2-y1)/(y2-y1) → x_intersect ≈ cx เสมอ
+                        #  → ผลขึ้นกับทิศของเส้นขอบ: กลับด้านในแนวนอน — จุด "นอก" polygon (แต่อยู่ในช่วง y)
+                        #  ได้ True บ่อย ส่วนจุด "ใน" polygon ได้ False → in_door/in_exit ก่อนแก้เชื่อไม่ได้)
                         x_intersect = x1 + (cy - y1) * (x2 - x1) / (y2 - y1 + 1e-8)
                         if cx < x_intersect:
                             inside = not inside
@@ -726,7 +736,14 @@ def surv_detect_loop(cam_id):
             in_door = point_in_poly(foot_x, foot_y, door_poly_px) if door_poly_px else False
             in_exit_zone = point_in_poly(foot_x, foot_y, exit_poly_px) if exit_poly_px else False
             if cam_id == 1:
-                log_msg = f"KEEP door" if in_door else f"DROP walkway"
+                # ZONE_ENFORCE=False → 什麼都不會被丟掉；CAM1_SEEN_AS_DOOR=True → polygon 結果根本不用
+                # 舊字樣 "DROP walkway" 會讓人以為該 frame 被丟棄 / 沒標記 door
+                if acc_cfg.CAM1_SEEN_AS_DOOR:
+                    log_msg = ("polygon=in" if in_door else "polygon=out") + \
+                              " (ignored: CAM1_SEEN_AS_DOOR — face recognized at cam1 = door)"
+                else:
+                    log_msg = ("door" if in_door else "walkway") + \
+                              ("" if acc_cfg.ZONE_ENFORCE else " (log-only, ZONE_ENFORCE=False — nothing dropped)")
                 dprint_on_change(
                     f"cam{cam_id}_zone", in_door,
                     f"📍 CAM{cam_id}: foot=({foot_x:.1f},{foot_y:.1f}) in_door={in_door} → {log_msg}",
@@ -847,6 +864,8 @@ def surv_detect_loop(cam_id):
                                 surv_vote_tid_map.clear()
                                 surv_vote_last_seen.clear()
                                 print(f"🗳️  CAM{cam_id} VOTE FORCE: {forced_name} ({vote_thresh} votes) — bypassing ambiguous reject")
+                                # face-rec bypass → 必須留在 system_events.log (AGENTS.md §10)
+                                elog(f"🗳️ CAM{cam_id} | VOTE FORCE {forced_name} ({vote_thresh} votes, cand_conf={cand_conf})")
                                 dprint(f"🗳️  CAM{cam_id} vote details: candidate={candidate}, confidence={cand_conf}")
                         # Clean stale votes (older than 15s)
                         for vc in list(surv_vote_last_seen.keys()):
@@ -986,6 +1005,7 @@ def surv_detect_loop(cam_id):
 
         except Exception as e:
             print(f"❌ SURV DETECT cam{cam_id}: {e}")
+            log_error(f"surv_detect:{cam_id}", f"❌ CAM{cam_id} | detect loop error {type(e).__name__}: {e}")
             import traceback
             traceback.print_exc()
 

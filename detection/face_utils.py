@@ -6,7 +6,7 @@ import time
 import numpy as np
 import cv2
 from datetime import datetime
-from .log_utils import dprint, dprint_on_change, iprint
+from .log_utils import dprint, dprint_on_change, iprint, log_error
 
 face_lock = threading.Lock()
 FACES_DB = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "faces_db")
@@ -275,6 +275,7 @@ def recognize_face(img_array, access_rules=None, cam_id=None):
     except Exception as e:
         duration = time.time() - t0
         print(f"❌ FACE{tag}: ERROR after {duration:.3f}s — {e}")
+        log_error(f"face:{cam_id}", f"❌ FACE{tag} | {type(e).__name__}: {e}")
         return _unknown()
 
 
@@ -287,12 +288,62 @@ def clear_face_cache():
     print("🗑️ FACE DB: embedding cache cleared — will rebuild on next recognition")
 
 
+_RESERVED_NAMES = {"CON", "PRN", "AUX", "NUL", "CONIN$", "CONOUT$"} | \
+                  {f"COM{i}" for i in range(1, 10)} | {f"LPT{i}" for i in range(1, 10)}
+
+
+def is_reserved_name(name):
+    """Windows device names (NUL, CON, COM1 …) cannot be used as a folder name."""
+    return str(name).split(".")[0].strip().upper() in _RESERVED_NAMES
+
+
+def _face_dir(face_folder):
+    """Return the absolute path of faces_db/<face_folder>, or None if unsafe.
+
+    face_folder 來自 DB / 使用者輸入：必須是單一層資料夾名稱，且實際路徑必須是
+    FACES_DB 的直接子目錄。擋掉 ''、'.'、'..'、'a/b'、絕對路徑、symlink 跳出、
+    Windows 裝置名（NUL/CON/COM1…）等，避免 rmtree / 讀檔 / 刪檔 跑到 faces_db 外面
+    （例如 '..' → 整個專案目錄）。
+    """
+    if not isinstance(face_folder, str) or not face_folder:
+        return None
+    if face_folder in (".", "..") or os.path.basename(face_folder) != face_folder:
+        return None
+    if is_reserved_name(face_folder):
+        return None
+    root = os.path.realpath(FACES_DB)
+    path = os.path.realpath(os.path.join(root, face_folder))
+    if os.path.normcase(os.path.dirname(path)) != os.path.normcase(root):
+        return None
+    # 名稱解析後必須跟原字串一致（只容許大小寫差異）→ 擋掉 8.3 短檔名 / ADS / junction 別名。
+    # 唯一例外：Windows 一律去掉結尾的 '.'/' '，舊版資料（舊 regex 沒擋 '.'，例如 'John_Jr.'）
+    # 的資料夾其實就是 'John_Jr' → 照舊版行為接受，否則這些人的照片看不到、也刪不掉。
+    # 新增人員不會再產生這種名稱（app.py 只留 [\w-] 並檢查磁碟上已存在的資料夾）。
+    if os.path.normcase(path) != os.path.normcase(os.path.join(root, face_folder)):
+        stripped = face_folder.rstrip(". ")
+        if not stripped or os.path.normcase(path) != os.path.normcase(os.path.join(root, stripped)):
+            return None
+    return path
+
+
+def face_photo_path(face_folder, filename):
+    """Return the path of an existing photo inside faces_db/<face_folder>/, or None."""
+    dest_dir = _face_dir(face_folder)
+    safe = os.path.basename(filename or "")
+    if not dest_dir or not safe or safe in (".", ".."):
+        return None
+    path = os.path.join(dest_dir, safe)
+    return path if os.path.isfile(path) else None
+
+
 def save_face_image(face_folder, file_storage):
     """
     Save one uploaded photo to faces_db/<face_folder>/photo<N>.jpg,
     auto-numbered so existing photos are never overwritten.
     """
-    dest_dir = os.path.join(FACES_DB, face_folder)
+    dest_dir = _face_dir(face_folder)
+    if dest_dir is None:
+        raise ValueError(f"invalid face_folder: {face_folder!r}")
     print(f"📁 SAVE FACE: dest_dir = {dest_dir}")
     os.makedirs(dest_dir, exist_ok=True)
     i = 1
@@ -308,8 +359,8 @@ def save_face_image(face_folder, file_storage):
 
 def list_face_photos(face_folder):
     """Return sorted list of image filenames in faces_db/<face_folder>/."""
-    dest_dir = os.path.join(FACES_DB, face_folder)
-    if not os.path.exists(dest_dir):
+    dest_dir = _face_dir(face_folder)
+    if not dest_dir or not os.path.isdir(dest_dir):
         return []
     return sorted([
         f for f in os.listdir(dest_dir)
@@ -320,14 +371,13 @@ def list_face_photos(face_folder):
 def get_first_photo_path(face_folder):
     """Return the path to the first available photo, or None."""
     photos = list_face_photos(face_folder)
-    return os.path.join(FACES_DB, face_folder, photos[0]) if photos else None
+    return os.path.join(_face_dir(face_folder), photos[0]) if photos else None
 
 
 def delete_face_photo(face_folder, filename):
     """Delete one specific photo and invalidate cache. Returns True on success."""
-    safe = os.path.basename(filename)
-    photo_path = os.path.join(FACES_DB, face_folder, safe)
-    if os.path.isfile(photo_path):
+    photo_path = face_photo_path(face_folder, filename)
+    if photo_path:
         os.remove(photo_path)
         clear_face_cache()
         return True
@@ -336,8 +386,12 @@ def delete_face_photo(face_folder, filename):
 
 def delete_face_folder(face_folder):
     """Remove a person's entire face folder and clear the cache."""
-    folder_path = os.path.join(FACES_DB, face_folder)
-    if os.path.exists(folder_path):
+    folder_path = _face_dir(face_folder)
+    if folder_path is None:
+        print(f"⚠️ DELETE FACE: refused unsafe face_folder {face_folder!r}")
+        log_error("face_delete", f"⚠️ DELETE FACE | refused unsafe face_folder {face_folder!r}", interval=0)
+        return
+    if os.path.isdir(folder_path):
         shutil.rmtree(folder_path)
     clear_face_cache()
 

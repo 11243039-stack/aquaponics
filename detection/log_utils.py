@@ -2,6 +2,7 @@ import glob
 import logging
 import os
 import sys
+import threading
 import time
 from logging.handlers import RotatingFileHandler, TimedRotatingFileHandler
 
@@ -116,3 +117,26 @@ def elog(msg: str):
     """Write a key event to system_events.log and stdout."""
     event_logger.info(msg)
     print(msg)
+
+
+# {key: (last_written_time, suppressed_count)} — 供 log_error 節流
+_error_throttle = {}
+_error_throttle_lock = threading.Lock()
+
+
+def log_error(key, msg, interval=60):
+    """把錯誤寫進 system_events.log（只寫檔，不重複 print — 呼叫端原本的 print 保留）。
+
+    同一個 key 每 interval 秒最多寫一行；期間被略過的次數會附在下一行，
+    避免迴圈每秒出錯時把 log 灌爆。
+    """
+    now = time.time()
+    with _error_throttle_lock:
+        last, suppressed = _error_throttle.get(key, (0.0, 0))
+        if now - last < interval:
+            _error_throttle[key] = (last, suppressed + 1)
+            return
+        _error_throttle[key] = (now, 0)
+    if suppressed:
+        msg = f"{msg} (+{suppressed} more in last {interval}s)"
+    event_logger.warning(msg)

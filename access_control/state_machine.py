@@ -4,11 +4,11 @@ from datetime import datetime
 
 from detection import events
 from detection import runtime
-from detection.log_utils import dprint, dprint_on_change, elog, iprint
+from detection.log_utils import dprint, dprint_on_change, elog, log_error
 from . import config as cfg
 from .notifications import _do_notify_enter, _do_notify_exit
 from . import state as st
-from .state import person_state, person_state_lock, record_entry, record_exit
+from .state import cam_db_id, person_state, person_state_lock, record_entry, record_exit
 
 def _scalar(v):
     """Safely convert numpy scalar/array to Python float."""
@@ -25,7 +25,8 @@ def _cast_vote(cam_id, face_folder):
     """
     Add one recognition vote for face_folder at cam_id.
     Returns True when vote count reaches VOTE_REQUIRED within VOTE_WINDOW_SEC.
-    Only used for cam1 and cam3 (cam2 updates presence immediately).
+    Called for cam2 and cam3 (and cam1 only when CAM1_SEEN_AS_DOOR=False).
+    With VOTE_REQUIRED=1 every call passes immediately.
     """
     now = time.time()
     with _vote_lock:
@@ -37,7 +38,12 @@ def _cast_vote(cam_id, face_folder):
         count = len(timestamps)
     reached = count >= cfg.VOTE_REQUIRED
     if reached:
-        iprint(f"🗳️  CAM{cam_id} VOTE THRESHOLD REACHED: {face_folder} ({count}/{cfg.VOTE_REQUIRED}) — proceeding")
+        # VOTE_REQUIRED=1 → 每個已辨識 frame 都會到這裡；只在狀態變化/每 5 分鐘寫一行
+        dprint_on_change(
+            f"vote:{cam_id}:{face_folder}", "reached",
+            f"🗳️  CAM{cam_id} VOTE THRESHOLD REACHED: {face_folder} ({count}/{cfg.VOTE_REQUIRED}) — proceeding",
+            heartbeat=300, ip=True,
+        )
         with _vote_lock:
             bucket[face_folder] = []  # reset votes after threshold
     else:
@@ -48,8 +54,9 @@ def _cast_vote(cam_id, face_folder):
 def _phase0_compare_log(face_folder, state, now, *, branch, old_decision):
     """Phase 0 (AGENTS.md §11): log-only preview of what Phase 1–3 would decide.
 
-    NEVER changes behavior — decision still follows OLD logic. Uses dprint
-    (debug-gated) so normal logs stay clean.
+    NEVER changes behavior — decision still follows OLD logic. Uses
+    dprint_on_change (writes only when the preview diverges / changes) — note
+    plain dprint is NOT gated: it always writes to detailed_log.txt.
     """
     try:
         # What Phase 2 will need but doesn't exist yet:
@@ -104,8 +111,10 @@ def _phase0_compare_log(face_folder, state, now, *, branch, old_decision):
 
 def unified_state_machine():
     """
-    Background thread: sole decision-maker for ENTER/EXIT events.
-    2-Stage EXIT: cam3 triggers → wait → cam2 confirms departure.
+    Background thread: sole decision-maker for ENTER/EXIT events (1 s tick).
+    ENTER: cam1 solo / cam2 solo / yolo solo / cam1+cam2 cross.
+    EXIT : EXIT_NEW_LOGIC door / exit-zone paths first, then the old absence
+           path (PRESENCE → exit_pending → EXIT_CONFIRM) as fallback.
     """
     while runtime.running:
         try:
@@ -151,6 +160,11 @@ def unified_state_machine():
                                       "cam2 solo" if cam2_solo else
                                       "yolo solo" if yolo_solo else
                                       "cam1+cam2 cross")
+                            # DB cam_id = 觸發 ENTER 的鏡頭（舊寫法一律寫 1）
+                            enter_cam = (1 if cam1_solo else
+                                         2 if cam2_solo else
+                                         'yolo' if yolo_solo else
+                                         1)
                             elog(f"🚪 ENTER | {name} | {reason}")
                             record_entry(name)
                             events._save_event_capture("ENTER", face_folder)
@@ -158,7 +172,8 @@ def unified_state_machine():
                                 events.latest_event_type   = "ENTER"
                                 events.latest_event_person = name
                             threading.Thread(target=_do_notify_enter,
-                                             args=(name, face_folder), daemon=True).start()
+                                             args=(name, face_folder, cam_db_id(enter_cam)),
+                                             daemon=True).start()
 
                     # ── EXIT: Last-door-seen + disappearance + other-cam veto (Phase 2) ──
                     else:
@@ -210,18 +225,24 @@ def unified_state_machine():
                                 reason = "seen in door, then disappeared (indoor/exit cams clear)"
                                 elog(f"🚪 EXIT  | {name} | {reason}")
                                 threading.Thread(target=_do_notify_exit,
-                                                 args=(name, face_folder, dur), daemon=True).start()
+                                                 args=(name, face_folder, dur, cam_db_id(_last_cam_new)),
+                                                 daemon=True).start()
                             # If person was seen in door but still seen by indoor/exit cams → cancel EXIT
                             elif last_door_seen and door_cooled and still_sees:
                                 src = "CAM2" if cam2_still_sees else ("CAM3" if cam3_still_sees else "YOLO")
                                 # คนที่อยู่ในห้องปกติจะตรงเงื่อนไขนี้ทุก tick — พิมพ์เต็มเฉพาะ tick ที่
-                                # มี exit_pending จริง (transition) ส่วนที่เหลือใช้ dprint กัน log spam
+                                # มี exit_pending จริง (transition) ส่วนที่เหลือเขียนเฉพาะตอน src เปลี่ยน
+                                # (dprint เขียนลงไฟล์เสมอ → เดิมได้ 1 บรรทัด/วินาที/คน)
                                 if state['exit_pending']:
                                     state['exit_pending']    = False
                                     state['exit_started_at'] = 0
                                     print(f"↩️ EXIT CANCELLED: {state['name']} — {src} still visible (door logic)")
                                 else:
-                                    dprint(f"↩️ (door logic) {state['name']}: no EXIT — {src} still visible")
+                                    dprint_on_change(
+                                        f"door_cancel:{face_folder}", src,
+                                        f"↩️ (door logic) {state['name']}: no EXIT — {src} still visible",
+                                        heartbeat=300,
+                                    )
                             # If person was seen in exit zone AND no cams see them after delay → EXIT
                             elif last_exit_zone_seen and exit_zone_cooled and not still_sees and not desk_veto and min_stay_ok:
                                 # Execute EXIT (exit zone path)
@@ -241,7 +262,8 @@ def unified_state_machine():
                                 reason = "seen in exit zone, then disappeared (indoor/exit cams clear)"
                                 elog(f"🚪 EXIT  | {name} | {reason}")
                                 threading.Thread(target=_do_notify_exit,
-                                                 args=(name, face_folder, dur), daemon=True).start()
+                                                 args=(name, face_folder, dur, cam_db_id(_last_cam_new)),
+                                                 daemon=True).start()
                             # If person was seen in exit zone but still seen by indoor/exit cams → cancel EXIT
                             elif last_exit_zone_seen and exit_zone_cooled and still_sees:
                                 src = "CAM2" if cam2_still_sees else ("CAM3" if cam3_still_sees else "YOLO")
@@ -250,7 +272,11 @@ def unified_state_machine():
                                     state['exit_started_at'] = 0
                                     print(f"↩️ EXIT CANCELLED: {state['name']} — {src} still visible (exit zone logic)")
                                 else:
-                                    dprint(f"↩️ (exit zone logic) {state['name']}: no EXIT — {src} still visible")
+                                    dprint_on_change(
+                                        f"zone_cancel:{face_folder}", src,
+                                        f"↩️ (exit zone logic) {state['name']}: no EXIT — {src} still visible",
+                                        heartbeat=300,
+                                    )
                             # If person never seen in door or exit zone → use old absence path as fallback
                             else:
                                 # Fall through to old logic below
@@ -339,8 +365,10 @@ def unified_state_machine():
                                         events.latest_event_person = name
                                     record_exit(name)
                                     print(f"⏱️ EXIT TIMEOUT: {name} (waited {cfg.EXIT_MAX_WAIT_SEC}s)")
+                                    elog(f"🚪 EXIT  | {name} | timeout: waited > {cfg.EXIT_MAX_WAIT_SEC}s")
                                     threading.Thread(target=_do_notify_exit,
-                                                     args=(name, face_folder, dur), daemon=True).start()
+                                                     args=(name, face_folder, dur, cam_db_id(last_active_cam)),
+                                                     daemon=True).start()
                             elif waited >= cfg.EXIT_CONFIRM_DELAY_SEC:
                                 if not still_sees:
                                     # no camera sees them → person has left the room
@@ -360,7 +388,8 @@ def unified_state_machine():
                                     reason = "所有鏡頭都看不見"
                                     elog(f"🚪 EXIT  | {name} | {reason}")
                                     threading.Thread(target=_do_notify_exit,
-                                                     args=(name, face_folder, dur), daemon=True).start()
+                                                     args=(name, face_folder, dur, cam_db_id(last_active_cam)),
+                                                     daemon=True).start()
                                 else:
                                     # still sees → cancel EXIT (exclude CAM1)
                                     src = "CAM2" if cam2_still_sees else ("CAM3" if cam3_still_sees else "YOLO")
@@ -370,4 +399,6 @@ def unified_state_machine():
 
         except Exception as e:
             print(f"❌ STATE MACHINE: error - {e}")
+            # 舊寫法只 print 到 console → log 檔看不到 tick 是否出錯
+            log_error("state_machine", f"❌ STATE MACHINE | {type(e).__name__}: {e}")
         time.sleep(1)

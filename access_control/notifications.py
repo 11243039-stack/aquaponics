@@ -6,6 +6,7 @@ from datetime import datetime
 
 from db.repos import log_room_event
 from detection.config import ACTIVE_START, ACTIVE_END, CHAT_ID, TELEGRAM_TOKEN
+from detection.log_utils import log_error
 from .config import CAM_LABELS, ENTER_NOTIFY_COOLDOWN
 from .rules import access_rules_cache
 
@@ -15,6 +16,16 @@ max_telegram_threads = 3
 
 _last_enter_notify = {}
 _enter_notify_lock = threading.Lock()
+
+
+def _redact(text):
+    """requests 的例外訊息含完整 URL（內有 bot token）→ 寫 log 前先遮掉。"""
+    text = str(text)
+    return text.replace(TELEGRAM_TOKEN, "***") if TELEGRAM_TOKEN else text
+
+
+def _first_line(message):
+    return str(message).splitlines()[0][:60] if message else ""
 
 
 def send_telegram_notification(message, image_path=None):
@@ -27,6 +38,8 @@ def send_telegram_notification(message, image_path=None):
     # Check if we have too many active threads
     if len(telegram_thread_pool) >= max_telegram_threads:
         print("⚠️ TELEGRAM: 太多活躍線程，跳過此次發送")
+        log_error("telegram:dropped",
+                  f"⚠️ TELEGRAM | dropped (>= {max_telegram_threads} sends in flight): {_first_line(message)}")
         return
 
     def send_async():
@@ -41,6 +54,8 @@ def send_telegram_notification(message, image_path=None):
                     print("✅ TELEGRAM: 圖片通知發送成功")
                 else:
                     print(f"❌ TELEGRAM: 發送失敗，狀態碼: {response.status_code}")
+                    log_error("telegram:http",
+                              f"❌ TELEGRAM | HTTP {response.status_code}: {_first_line(message)}")
             else:
                 url = f"https://api.telegram.org/bot{TELEGRAM_TOKEN}/sendMessage"
                 response = requests.post(url,
@@ -49,8 +64,12 @@ def send_telegram_notification(message, image_path=None):
                     print("✅ TELEGRAM: 文字通知發送成功")
                 else:
                     print(f"❌ TELEGRAM: 發送失敗，狀態碼: {response.status_code}")
+                    log_error("telegram:http",
+                              f"❌ TELEGRAM | HTTP {response.status_code}: {_first_line(message)}")
         except Exception as e:
-            print(f"❌ TELEGRAM: 發送失敗 - {e}")
+            print(f"❌ TELEGRAM: 發送失敗 - {_redact(e)}")
+            log_error("telegram:error",
+                      f"❌ TELEGRAM | {type(e).__name__}: {_redact(e)} — {_first_line(message)}")
         finally:
             try:
                 telegram_thread_pool.remove(threading.current_thread())
@@ -75,12 +94,13 @@ def _do_notify_unknown_left(cam_id):
     print(f"✅ UNKNOWN LEFT: cam{cam_id} — ไม่มีบุคคลนิรนามในห้องอีกต่อไป")
 
 
-def _do_notify_enter(name, face_folder):
+def _do_notify_enter(name, face_folder, cam_id=1):
+    """cam_id = 觸發 ENTER 的鏡頭（寫進 room_events.cam_id；0 = yolo/全景）。"""
     # Debounce: skip Telegram if notified recently for same person
     with _enter_notify_lock:
         last = _last_enter_notify.get(face_folder, 0)
         if time.time() - last < ENTER_NOTIFY_COOLDOWN:
-            log_room_event("ENTER", name, face_folder, 1)
+            log_room_event("ENTER", name, face_folder, cam_id)
             print(f"🚪 ENTER logged: {name} (Telegram skipped — cooldown)")
             return
         _last_enter_notify[face_folder] = time.time()
@@ -101,7 +121,7 @@ def _do_notify_enter(name, face_folder):
 
     # Case 1: Authorized entry during work hours → no Telegram (dashboard only)
     if authorized and in_business_hours:
-        log_room_event("ENTER", name, face_folder, 1)
+        log_room_event("ENTER", name, face_folder, cam_id)
         print(f"🚪 ENTER logged: {name} (Telegram skipped — work hours)")
         return
 
@@ -116,11 +136,12 @@ def _do_notify_enter(name, face_folder):
 
     msg = f"{icon} {name} 進入實驗室{status_tag}\n🕐 {ts}\n📍 IoT Lab"
     send_telegram_notification(msg)
-    log_room_event("ENTER", name, face_folder, 1)
+    log_room_event("ENTER", name, face_folder, cam_id)
     print(f"🚪 ENTER logged: {name}")
 
 
-def _do_notify_exit(name, face_folder, duration_sec):
+def _do_notify_exit(name, face_folder, duration_sec, cam_id=3):
+    """cam_id = 最後看到此人的鏡頭（寫進 room_events.cam_id；0 = yolo/全景）。"""
     ts   = datetime.now().strftime("%Y/%m/%d %H:%M:%S")
     mins = int(duration_sec // 60)
     msg  = (f"🚶 {name} 離開實驗室\n"
@@ -128,5 +149,5 @@ def _do_notify_exit(name, face_folder, duration_sec):
             f"⏱ 停留 {mins} 分鐘\n"
             f"📍 IoT Lab")
     send_telegram_notification(msg)
-    log_room_event("EXIT", name, face_folder, 3)
+    log_room_event("EXIT", name, face_folder, cam_id)
     print(f"🚪 EXIT logged: {name} (duration {mins} min)")

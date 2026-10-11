@@ -57,3 +57,4 @@ MIN_FACE_CROP_WIDTH = {1: 80}  # cam1 (entrance): ignore faces smaller than 80px
 CAPTURE_CAM2_KEEP_HOURS  = 24   # cam2 frames (saved every ~3s — high volume)
 CAPTURE_DETECT_KEEP_DAYS = 7    # YOLO detection captures
 CAPTURE_UNKNOWN_MAX      = 200  # max unknown-person captures to keep
+CAPTURE_EVENT_KEEP_DAYS  = 30   # ENTER/EXIT event captures (entry_* / exit_*) — เดิมไม่เคยลบ

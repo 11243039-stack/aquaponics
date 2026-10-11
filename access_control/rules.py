@@ -1,7 +1,7 @@
 import time
 
 from db.connection import get_db_connection
-from detection.log_utils import dprint, dprint_on_change
+from detection.log_utils import dprint, dprint_on_change, log_error
 
 access_rules_cache        = []
 access_rules_cache_time   = 0.0
@@ -52,6 +52,7 @@ def _ensure_access_rules():
         )
     except Exception as e:
         print(f"⚠️ ACCESS RULES: refresh failed - {e}")
+        log_error("access_rules", f"⚠️ ACCESS RULES | refresh failed: {e}", interval=300)
     finally:
         if conn:
             try:

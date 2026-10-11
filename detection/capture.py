@@ -7,7 +7,7 @@ import cv2
 from . import events
 from . import runtime
 from .camera_utils import get_calibrated_indices
-from .log_utils import dprint, iprint, elog
+from .log_utils import dprint, iprint, elog, log_error
 from . import config
 
 # ── Surveillance cameras: logical ID → physical index ──────────
@@ -241,6 +241,7 @@ def surv_capture_loop(cam_id, phys_idx):
                 time.sleep(sleep_t)
         except Exception as e:
             print(f"❌ SURV CAM {cam_id} CAPTURE LOOP CRASHED: {e}")
+            log_error(f"capture:{cam_id}", f"❌ CAM{cam_id} | capture loop error {type(e).__name__}: {e}")
             time.sleep(1)
 
 

@@ -4,6 +4,8 @@ from datetime import datetime
 
 import cv2
 
+from .log_utils import log_error
+
 # ── Event capture system — store correct camera images per event type ──
 entry_event_capture  = None   # cam2 frame saved when ENTER fires
 exit_event_capture   = None   # cam3 frame saved when EXIT fires
@@ -77,3 +79,4 @@ def _save_event_capture(event_type, face_folder=None):
     except Exception as e:
         # event capture เป็น secondary — ห้ามพัง state machine tick ที่เรียกมา
         print(f"⚠️ EVENT CAPTURE: save failed for {event_type}: {e}")
+        log_error("event_capture", f"⚠️ EVENT CAPTURE | save failed for {event_type}: {e}")

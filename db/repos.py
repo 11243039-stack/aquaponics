@@ -1,9 +1,14 @@
+from detection.log_utils import elog, log_error
+
 from .connection import get_db_connection
 
 
 def insert_detection_log(person_count, image_filename, person_name, access_status):
-    conn = get_db_connection()
+    # 連線也放進 try：MySQL 掛掉時不能把例外丟回 yolo_capture_loop
+    # （否則該 frame 後面的 update_sighting 會被整段跳過）
+    conn = None
     try:
+        conn = get_db_connection()
         with conn.cursor() as cur:
             cur.execute(
                 "INSERT INTO detection_logs "
@@ -14,11 +19,15 @@ def insert_detection_log(person_count, image_filename, person_name, access_statu
             conn.commit()
     except Exception as e:
         print(f"❌ DB: detection_logs insert failed - {e}")
+        log_error("db:detection_logs", f"❌ DB | detection_logs insert failed: {e}")
     finally:
-        conn.close()
+        if conn:
+            conn.close()
 
 
 def log_room_event(event_type, name, face_folder, cam_id):
+    # conn 先設 None：連線失敗時舊寫法在 finally 觸發 UnboundLocalError
+    conn = None
     try:
         conn = get_db_connection()
         with conn.cursor() as cur:
@@ -41,8 +50,13 @@ def log_room_event(event_type, name, face_folder, cam_id):
             conn.commit()
     except Exception as e:
         print(f"❌ DB: log_room_event failed - {e}")
+        log_error("db:room_events", f"❌ DB | log_room_event {event_type} {name} failed: {e}")
     finally:
-        conn.close()
+        if conn:
+            try:
+                conn.close()
+            except Exception:
+                pass
 
 
 def restore_person_state():
@@ -64,6 +78,7 @@ def restore_person_state():
             for r in rows:
                 try:
                     log_room_event("EXIT", r["person_name"], r["face_folder"], 0)
+                    elog(f"🚪 EXIT  | {r['person_name']} | startup: closing session left open by previous run")
                 except Exception as ex:
                     print(f"⚠️ STATE RESTORE: could not log EXIT for {r['person_name']} - {ex}")
             print(f"✅ STATE RESTORE: logged EXIT for {len(rows)} person(s) from previous session")
@@ -72,6 +87,7 @@ def restore_person_state():
 
     except Exception as e:
         print(f"⚠️ STATE RESTORE: failed - {e}")
+        log_error("db:restore", f"⚠️ STATE RESTORE | failed: {e}", interval=0)
     finally:
         if conn:
             try:

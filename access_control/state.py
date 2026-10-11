@@ -29,6 +29,11 @@ cam2_face_list            = []   # latest recognition results from Camera 2
 cam2_face_lock            = threading.Lock()
 
 
+def cam_db_id(cam):
+    """Logical camera id → room_events.cam_id (INT): 'yolo'/unknown → 0, 1/2/3 as is."""
+    return cam if isinstance(cam, int) else 0
+
+
 def update_sighting(face_folder, name, cam_id, confidence=0.0, in_door=False, in_exit_zone=False):
     """Record that cam_id just saw face_folder. Called by all detection loops."""
     with person_state_lock:
@@ -152,14 +157,16 @@ def _cleanup_stale_occupants():
                 if _to_float(ts) > 0
             )
             if not any_seen:
-                stale.append((ff, st["name"]))
+                stale.append((ff, st["name"], last_cam))
                 st["inside"]          = False
                 st["entered_at"]      = None
                 st["exit_pending"]    = False
                 st["exit_started_at"] = 0
                 print(f"⏱️ STALE DETECTED: {st['name']} ff={ff} last_seen={st.get('last_seen')} last_cam={last_cam} any_seen={any_seen}")
-    for ff, name in stale:
+    for ff, name, last_cam in stale:
         record_exit(name)  # also removes from room_occupants
         threading.Thread(target=log_room_event,
-                         args=("EXIT", name, ff, 0), daemon=True).start()
+                         args=("EXIT", name, ff, cam_db_id(last_cam)), daemon=True).start()
+        # 舊寫法只 print → system_events.log 裡 ENTER/EXIT 對不起來
+        elog(f"🚪 EXIT  | {name} | stale: no camera saw them for > {STALE_OCCUPANT_SEC}s (last cam {last_cam})")
         print(f"⏱️ OCCUPANCY STALE: {name} ถูกลบ (ไม่เห็นนานเกิน)")

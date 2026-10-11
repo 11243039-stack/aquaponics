@@ -1,10 +1,10 @@
 # ── Unified Access Control ─────────────────────────────────────
-ENTRY_WINDOW_SEC       = 12   # both cam1+cam2 must see person within N sec → ENTER
-CAM2_SOLO_CONFIDENCE   = 0.55 # if cam2 sees with confidence >= this, ENTER without waiting cam1
+ENTRY_WINDOW_SEC       = 12   # sighting must be < N sec old to count for ENTER (solo rules + cam1+cam2 cross)
+CAM2_SOLO_CONFIDENCE   = 0.55 # min confidence for ANY solo ENTER (cam1 solo / cam2 solo / yolo solo); cross has no conf test
 PRESENCE_WINDOW_SEC    = 30   # person must be seen within N sec → still inside
-EXIT_WINDOW_SEC        = 8    # cam3 must see person within N sec → EXIT candidate (hint only)
+EXIT_WINDOW_SEC        = 8    # cam3 "recent" window — only used in log signatures, not in any decision
 EXIT_CONFIRM_DELAY_SEC = 15   # wait N sec for presence to clear before logging EXIT
-EXIT_MAX_WAIT_SEC      = 30   # max timeout for exit confirmation
+EXIT_MAX_WAIT_SEC      = 30   # NOTE: practically unreachable — the EXIT_CONFIRM (15 s) branch resolves exit_pending first
 UNKNOWN_COOLDOWN_SEC   = 300  # min sec (5 min) between unknown-person alerts per camera
 
 # ── Occupancy ──────────────────────────────────────────────────────
@@ -14,18 +14,19 @@ STALE_OCCUPANT_SEC = 300  # ถ้าคนไม่ถูก detect นาน�
 SURV_VOTE_CAMS        = {1}         # which cameras use voting (CAM1 entrance = ambiguous-prone)
 SURV_VOTE_THRESHOLD   = {1: 5}      # N consistent frames → force accept (cam1=5)
 
-# ── Voting: cam1 and cam3 require N consistent recognitions before update_sighting() ──
-VOTE_REQUIRED      = 1    # single recognition enough (face rec already has quality gates)
+# ── Voting: cam2 / cam3 (and cam1 when CAM1_SEEN_AS_DOOR=False) pass through _cast_vote ──
+VOTE_REQUIRED      = 1    # single recognition enough (face rec already has quality gates) → voting is a no-op
 VOTE_WINDOW_SEC    = 12   # votes older than this are discarded
 
 # ── Notifications ──────────────────────────────────────────────────
 ENTER_NOTIFY_COOLDOWN = 60  # seconds between Telegram ENTER alerts per person
 MIN_STAY_SEC          = 30  # never allow EXIT within N sec of entering
 
-# ── Phase flags (safe rollout — all default OFF, see AGENTS.md §11) ──
-ZONE_ENFORCE   = False  # Phase 1: enforce zones.json door check (False = log-only)
-EXIT_NEW_LOGIC = True  # Phase 2: EXIT requires last_door_seen + disappearance (old fallback when door N/A)
-PENDING_ENTER  = False  # Phase 3: door sighting creates PENDING, needs 2nd cam
+# ── Phase flags (safe rollout, see AGENTS.md §11) ──
+# ZONE_ENFORCE / PENDING_ENTER: NOT IMPLEMENTED — only printed in logs; changing them has NO effect.
+ZONE_ENFORCE   = False  # Phase 1b (drop walkway frames): not implemented — placeholder, no effect
+EXIT_NEW_LOGIC = True   # Phase 2: door / exit-zone EXIT paths (state_machine.py) — the only live phase flag
+PENDING_ENTER  = False  # Phase 3 (PENDING ENTER): not implemented — placeholder, no effect
 
 CAM_LABELS = {1: "入口", 2: "室內", 3: "出口", 'yolo': "全景"}
 
