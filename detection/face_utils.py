@@ -7,6 +7,7 @@ import numpy as np
 import cv2
 from datetime import datetime
 from .log_utils import dprint, dprint_on_change, iprint, log_error
+from . import tuning_log as tl   # 🎛 log ปรับจูน (log-only — ปิดได้ด้วย cfg.TUNING_LOG)
 
 face_lock = threading.Lock()
 FACES_DB = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "faces_db")
@@ -18,14 +19,15 @@ MIN_FACE_SIZE_PX      = 30     # hard cutoff: face smaller than this → reject 
 SOFT_SIZE_THRESHOLD   = 50     # face between 30-50 px → apply size penalty to threshold
 HIGH_CONF_THRESHOLD   = 0.25   # distance below this → skip margin check (confident match)
 MIN_INTERCLASS_MARGIN = 0.15   # 2nd-best must be this much worse → reject ambiguous (stricter)
+MARGIN_PER_PERSON_ENFORCE = False  # False = log-only per-person margin; True = use per-person 2nd for ambiguity
 
 # Per-camera recognition profiles — tune thresholds per camera position
 # cam_id: 0=YOLO cam, 1=cam1, 2=cam2 (primary), 3=cam3 (no face rec normally)
 CAM_PROFILE = {
-    0: {"min_size": 22, "sim_thresh": 0.50, "quality": 0.40, "size_penalty_coeff": 0.08},   # 攭影機1 — กลางห้อง, faces start small
-     1: {"min_size": 18, "sim_thresh": 0.45, "quality": 0.50, "size_penalty_coeff": 0.04},   # 攭影機2 — ประตูเข้า, stricter for UNKNOWN detection
-    2: {"min_size": 15, "sim_thresh": 0.48, "quality": 0.42, "size_penalty_coeff": 0.08},   # 攭影機3 — มุมห้อง (ลด min_size จาก 22 เป็น 15 เพื่อรองรับใบหน้าขนาดเล็กจากกล้องขนาดเล็ก)
-    3: {"min_size": 22, "sim_thresh": 0.50, "quality": 0.45, "size_penalty_coeff": 0.08},   # 攭影機4 — หันเข้าห้องจับหน้าตอนออก
+    0: {"min_size": 22, "sim_thresh": 0.50, "quality": 0.40, "size_penalty_coeff": 0.0},   # 攭影機1 — กลางห้อง, faces start small
+    1: {"min_size": 18, "sim_thresh": 0.45, "quality": 0.50, "size_penalty_coeff": 0.0},   # 攭影機2 — ประตูเข้า, stricter for UNKNOWN detection
+    2: {"min_size": 15, "sim_thresh": 0.48, "quality": 0.42, "size_penalty_coeff": 0.0},   # 攭影機3 — มุมห้อง (ลด min_size จาก 22 เป็น 15 เพื่อรองรับใบหน้าขนาดเล็กจากกล้องขนาดเล็ก)
+    3: {"min_size": 22, "sim_thresh": 0.50, "quality": 0.45, "size_penalty_coeff": 0.0},   # 攭影機4 — หันเข้าห้องจับหน้าตอนออก
 }
 
 _app = None
@@ -181,6 +183,9 @@ def recognize_face(img_array, access_rules=None, cam_id=None):
                 f"face_gate:{cam_id}", "no-face",
                 f"⚠️ FACE{tag}: no face detected", heartbeat=60,
             )
+            # 🎛 TUNING: ไม่เจอหน้าเลย — มุม/แสง
+            tl.tlog_change(f"tun:face{cam_id}:noface", 0, cam_id, 'FACE',
+                           f"no-face detected (angle/lighting? took {time.time() - t0:.2f}s)", heartbeat=30)
 
             return _unknown()
 
@@ -193,6 +198,9 @@ def recognize_face(img_array, access_rules=None, cam_id=None):
                 f"⚠️ FACE{tag}: low quality det_score={face.det_score:.2f} < {min_quality}",
                 heartbeat=60,
             )
+            # 🎛 TUNING: หน้าพร่าน/เบลอ — ไฟ/ความชัดของกล้อง
+            tl.tlog_change(f"tun:face{cam_id}:lowq", (round(face.det_score, 2), min_quality), cam_id, 'FACE',
+                           f"low-quality det_score={face.det_score:.3f} < {min_quality} (blur/angle)", heartbeat=15)
             return _unknown()
 
         # Layer 3: face size gate (soft penalty zone, per-camera min_size)
@@ -204,12 +212,19 @@ def recognize_face(img_array, access_rules=None, cam_id=None):
                 f"⚠️ FACE{tag}: too small ({fw:.0f}×{fh:.0f}px < {min_size}px)",
                 heartbeat=60,
             )
+            # 🎛 TUNING: หน้าเล็กเกิน — คนอยู่ไกล/กล้องมุมกว้างไป
+            tl.tlog_change(f"tun:face{cam_id}:small", (round(fw), round(fh)), cam_id, 'FACE',
+                           f"face too small {fw:.0f}x{fh:.0f}px < {min_size}px (stay closer / adjust angle)", heartbeat=15)
             return _unknown()
         size_penalty = 0.0
         if fw < SOFT_SIZE_THRESHOLD or fh < SOFT_SIZE_THRESHOLD:
             ratio = min(fw, fh) / SOFT_SIZE_THRESHOLD
             size_penalty = (1.0 - ratio) * size_penalty_coeff
             dprint(f"📐 FACE{tag}: small face penalty={size_penalty:.3f} ({fw:.0f}×{fh:.0f}px, coeff={size_penalty_coeff})")
+            # 🎛 TUNING: ค่า penalty จากขนาดหน้า + threshold ที่ใช้ตัดสิน
+            tl.tlog(cam_id, 'FACE',
+                    f"small-face penalty={size_penalty:.3f} ({fw:.0f}x{fh:.0f}px coeff={size_penalty_coeff}) "
+                    f"thresh={sim_thresh}→{sim_thresh + size_penalty:.3f}")
         effective_threshold = sim_thresh + size_penalty
 
         emb = face.embedding.copy().astype(np.float32)
@@ -224,9 +239,12 @@ def recognize_face(img_array, access_rules=None, cam_id=None):
             db_snapshot = {k: list(v) for k, v in _db.items()}
 
         db_size = sum(len(v) for v in db_snapshot.values())
+        person_best = {}
         for folder_name, embeddings in db_snapshot.items():
             for db_emb in embeddings:
                 dist = 1.0 - float(np.dot(emb, db_emb))
+                if dist < person_best.get(folder_name, float("inf")):
+                    person_best[folder_name] = dist
                 if dist < best_dist:
                     second_dist   = best_dist
                     second_folder = best_folder
@@ -236,21 +254,51 @@ def recognize_face(img_array, access_rules=None, cam_id=None):
                     second_dist   = dist
                     second_folder = folder_name
 
+        pp_ranked = sorted(person_best.items(), key=lambda kv: kv[1])
+        pp_best_folder, pp_best_dist = pp_ranked[0] if pp_ranked else (None, float("inf"))
+        pp_second_folder, pp_second_dist = pp_ranked[1] if len(pp_ranked) > 1 else (None, float("inf"))
+        pp_margin = pp_second_dist - pp_best_dist
+
         duration = time.time() - t0
         dprint(f"🔬 FACE{tag}: best={best_dist:.3f}({best_folder}) 2nd={second_dist:.3f}({second_folder}) | db={db_size} embs | thresh={effective_threshold:.3f} | took={duration:.3f}s")
+        # 🎛 TUNING: ระยะห่างฝั่งดีสุด/รอง + ระยะตัดสิน (ตัวชี้ความแม่นของล็อกกล้อง)
+        tl.tlog(cam_id, 'FACE',
+                f"match best={best_dist:.3f}({best_folder}) 2nd={second_dist:.3f}({second_folder}) "
+                f"db={db_size} thresh={effective_threshold:.3f} took={duration:.3f}s")
 
         if best_dist > effective_threshold or best_folder is None:
+            # 🎛 TUNING: ถูกปฏิเสธเพราะระยะห่างเกิน — ดูว่าใกล้ได้ถึงไหน
+            tl.tlog(cam_id, 'REJECT',
+                    f"best={best_dist:.3f}({best_folder}) > thresh={effective_threshold:.3f} → unknown")
             return _unknown(candidate=best_folder, candidate_conf=round(1.0 - best_dist, 2))
+
+        tl.tlog(cam_id, 'MARGIN',
+                f"per-person best={pp_best_dist:.3f}({pp_best_folder}) 2nd={pp_second_dist:.3f}({pp_second_folder}) "
+                f"margin={pp_margin:.3f} min={MIN_INTERCLASS_MARGIN} enforce={MARGIN_PER_PERSON_ENFORCE}")
 
         # Layer 4: inter-class margin
         # Skip if: very confident, OR both closest are embeddings of the same person
-        if best_dist < HIGH_CONF_THRESHOLD or best_folder == second_folder:
+        if MARGIN_PER_PERSON_ENFORCE:
+            if best_dist < HIGH_CONF_THRESHOLD or pp_second_folder is None:
+                print(f"✅ FACE{tag}: match dist={best_dist:.3f}, skip margin check (per-person: {'high-conf' if best_dist < HIGH_CONF_THRESHOLD else 'single-person-db'})")
+            elif pp_margin < MIN_INTERCLASS_MARGIN:
+                print(f"⚠️ FACE{tag}: ambiguous per-person (margin={pp_margin:.3f} < {MIN_INTERCLASS_MARGIN})")
+                tl.tlog(cam_id, 'AMBIG',
+                        f"best={best_dist:.3f}({best_folder}) 2nd={pp_second_dist:.3f}({pp_second_folder}) "
+                        f"margin={pp_margin:.3f} < {MIN_INTERCLASS_MARGIN} → unknown (per-person)")
+                return _unknown(candidate=best_folder, candidate_conf=round(1.0 - best_dist, 2),
+                                ambiguous_with=pp_second_folder)
+        elif best_dist < HIGH_CONF_THRESHOLD or best_folder == second_folder:
             print(f"✅ FACE{tag}: match dist={best_dist:.3f}, skip margin check (reason={'high-conf' if best_dist < HIGH_CONF_THRESHOLD else 'same-person'})")
         else:
             if second_dist < float("inf"):
                 margin = second_dist - best_dist
                 if margin < MIN_INTERCLASS_MARGIN:
                     print(f"⚠️ FACE{tag}: ambiguous (margin={margin:.3f} < {MIN_INTERCLASS_MARGIN})")
+                    # 🎛 TUNING: สองคนใกล้กันเกิน — ต้องเพิ่มรูปใน faces_db สำหรับคนนั้น
+                    tl.tlog(cam_id, 'AMBIG',
+                            f"best={best_dist:.3f}({best_folder}) 2nd={second_dist:.3f}({second_folder}) "
+                            f"margin={margin:.3f} < {MIN_INTERCLASS_MARGIN} → unknown")
                     return _unknown(candidate=best_folder, candidate_conf=round(1.0 - best_dist, 2),
                                     ambiguous_with=second_folder)
 
@@ -263,13 +311,17 @@ def recognize_face(img_array, access_rules=None, cam_id=None):
             if rule:
                 display_name = rule.get("name", best_folder)
                 if not rule.get("is_active", True):
+                    tl.tlog(cam_id, 'RESULT', f"{display_name} unauthorized (inactive) conf={confidence}")
                     return {"name": display_name, "status": "unauthorized", "confidence": confidence}
                 now_str = datetime.now().strftime("%H:%M")
                 start = _time_to_str(rule.get("access_start", "00:00"))
                 end   = _time_to_str(rule.get("access_end",   "23:59"))
                 status = "authorized" if start <= now_str <= end else "unauthorized"
+                tl.tlog(cam_id, 'RESULT', f"{display_name} {status} conf={confidence} (window {start}-{end})")
                 return {"name": display_name, "status": status, "confidence": confidence}
 
+        # 🎛 TUNING: ผลสุดท้าย (path ปกติ)
+        tl.tlog(cam_id, 'RESULT', f"{best_folder} authorized conf={confidence}")
         return {"name": best_folder, "status": "authorized", "confidence": confidence}
 
     except Exception as e:

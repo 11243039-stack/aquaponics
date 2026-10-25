@@ -11,8 +11,8 @@ UNKNOWN_COOLDOWN_SEC   = 300  # min sec (5 min) between unknown-person alerts pe
 STALE_OCCUPANT_SEC = 300  # ถ้าคนไม่ถูก detect นานเกินนี้ → ถือว่าออกไปแล้ว (safety net)
 
 # ── Multi-frame voting: force-accept if face rec can't decide but keeps seeing same candidate ──
-SURV_VOTE_CAMS        = {1}         # which cameras use voting (CAM1 entrance = ambiguous-prone)
-SURV_VOTE_THRESHOLD   = {1: 5}      # N consistent frames → force accept (cam1=5)
+SURV_VOTE_CAMS        = set()       # which cameras use voting (CAM1 entrance = ambiguous-prone)
+SURV_VOTE_THRESHOLD   = {1: 8}      # N consistent frames → force accept (cam1=8)
 
 # ── Voting: cam2 / cam3 (and cam1 when CAM1_SEEN_AS_DOOR=False) pass through _cast_vote ──
 VOTE_REQUIRED      = 1    # single recognition enough (face rec already has quality gates) → voting is a no-op

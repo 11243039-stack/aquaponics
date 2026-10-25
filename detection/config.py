@@ -27,7 +27,7 @@ IOU_THRESHOLD       = 0.25  # primary: IoU threshold for cross-frame matching
 CENTER_DIST_LIMIT   = 0.20  # fallback: max center movement as fraction of frame width
 
 # ── Motion Detection (gate YOLO when nothing moves) ────────────────
-MOTION_PIXEL_THRESHOLD = 1500   # pixel change count = motion (≈0.5% of 640×480)
+MOTION_PIXEL_THRESHOLD = 1000   # pixel change count = motion (≈0.33% of 640×480)
 MOTION_FORCED_INTERVAL = 30     # force inference every 30s regardless of motion
 
 # ── Cameras ────────────────────────────────────────────────────────
@@ -37,7 +37,7 @@ SURV_IDS = [1, 2, 3]
 CAM_NO_FACE_RECOGNITION = set()  # Enable face rec on all cameras (was {2} for cam2/室內)
 
 # ── Per-camera face-buffer size ────────────────────────────────────
-SURV_TRACK_BUFFER_SIZES = {1: 4, 2: 5, 3: 2}  # cam1 backup=more buffer, cam2 no face rec, cam3 smaller buffer
+SURV_TRACK_BUFFER_SIZES = {1: 3, 2: 5, 3: 2}  # cam1 backup=more buffer, cam2 no face rec, cam3 smaller buffer
 
 # ── Detect / face-rec rate limits ──────────────────────────────────
 SURV_DETECT_INTERVAL   = 0.5  # sec: surv detect loop interval
@@ -45,13 +45,19 @@ SURV_FACE_INTERVALS    = {1: 1.0, 2: 1.0, 3: 1.0}  # sec: face rec rate limit pe
 BEST_FRAME_BUFFER_SIZE = 5
 
 # ── Track buffer: per track_id keep N recent face crops + identity ──
-TRACK_BUFFER_SIZE     = 3          # max crops per track
+TRACK_BUFFER_SIZE     = 2          # max crops per track
 TRACK_CLEANUP_TIMEOUT = 5.0        # seconds without sighting → remove track
+FRESH_TRACK_IDS       = False      # False = log-only (count stale ids on empty detection); True = clear track state
 UNKNOWN_DEFER_SEC     = 8          # wait N sec before sending "unknown" alert (CAM1 entrance door)
 
 # ── Minimum face crop size (pixels) per camera — skip tiny faces (far away) ──
 # Only process face recognition if crop width >= this threshold
 MIN_FACE_CROP_WIDTH = {1: 80}  # cam1 (entrance): ignore faces smaller than 80px wide
+
+# ── Tuning log (ทดสอบ/ปรับมุมกล้อง — log-only ไม่มีผลกับการตรวจจับ) ───
+# เขียนรายละเอียดการตรวจจับทุกกล้องไป detection/tuning_log.txt
+TUNING_LOG              = True
+TUNING_LOG_KEEP_DAYS    = 3     # จำนวนไฟล์ลงวันที่ที่เก็บ (หมุนรายวัน)
 
 # ── Capture file retention ─────────────────────────────────────────
 CAPTURE_CAM2_KEEP_HOURS  = 24   # cam2 frames (saved every ~3s — high volume)

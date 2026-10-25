@@ -9,6 +9,7 @@ from . import runtime
 from .camera_utils import get_calibrated_indices
 from .log_utils import dprint, iprint, elog, log_error
 from . import config
+from . import tuning_log as tl   # log-only: บันทึกอินเด็กซ์กล้องที่เปิดจริง
 
 # ── Surveillance cameras: logical ID → physical index ──────────
 YOLO_CAM_IDX = 0
@@ -49,6 +50,7 @@ def refresh_camera_indices():
         }
         print(f"📷 Camera indices refreshed: YOLO={YOLO_CAM_IDX}, "
               f"攝影機={SURV_CAM_IDX}")
+        tl.note_mapping({'yolo': YOLO_CAM_IDX, **SURV_CAM_IDX})
     except Exception as e:
         print(f"⚠️ Camera index refresh failed: {e}")
 
@@ -80,6 +82,7 @@ def init_yolo_camera():
             _flush_camera(c)
             yolo_cap    = c
             yolo_online = True
+            tl.note_camera_opened('yolo', YOLO_CAM_IDX)
             print(f"  ✅ YOLO CAM (index {YOLO_CAM_IDX}): Online")
         else:
             c.release()
@@ -110,6 +113,7 @@ def init_surveillance_cameras():
                 _flush_camera(c)
                 surv_caps[cam_id]   = c
                 surv_online[cam_id] = True
+                tl.note_camera_opened(cam_id, phys_idx)
                 print(f"  ✅ 攝影機 {cam_id} (index {phys_idx}): Online")
             else:
                 c.release()
@@ -169,6 +173,7 @@ def surv_capture_loop(cam_id, phys_idx):
                         surv_caps[cam_id]   = c
                         surv_online[cam_id] = True
                         consecutive_fail    = 0
+                        tl.note_camera_opened(cam_id, cur_idx)
                         print(f"🔄 攝影機 {cam_id} (index {cur_idx}): 重新初始化成功")
                     else:
                         c.release()
@@ -212,6 +217,7 @@ def surv_capture_loop(cam_id, phys_idx):
                     time.sleep(1)   # warmup before going online
                     surv_caps[cam_id]   = new_cap
                     surv_online[cam_id] = True
+                    tl.note_camera_opened(cam_id, cur_idx)
                     elog(f"📷 CAM{cam_id} | reconnected (index {cur_idx})")
                 else:
                     new_cap.release()

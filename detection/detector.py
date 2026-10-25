@@ -26,6 +26,7 @@ from . import events
 from . import runtime
 from .face_utils import recognize_face
 from .log_utils import dprint, dprint_on_change, elog, iprint, log_error
+from . import tuning_log as tl   # 🎛 log ปรับจูน (log-only — ปิดได้ด้วย cfg.TUNING_LOG)
 
 # YOLO models
 model = None          # YOLO cam — uses track() (single thread, no lock needed)
@@ -212,6 +213,7 @@ def yolo_capture_loop():
                     capture.yolo_cap    = new_cap
                     capture.yolo_online = True
                     last_frame_time = time.time()
+                    tl.note_camera_opened('yolo', capture.YOLO_CAM_IDX)
                     elog(f"📷 YOLO | reconnected (index {capture.YOLO_CAM_IDX})")
                 else:
                     new_cap.release()
@@ -274,6 +276,21 @@ def yolo_capture_loop():
                         "🔍 CAM[yolo]: no person detected",
                         heartbeat=300,
                     )
+
+                # 🎛 TUNING: รายละเอียดการตรวจจับกล้องมุมกว้าง
+                if last_boxes:
+                    det_parts = ", ".join(
+                        f"tid={last_track_ids[i] if i < len(last_track_ids) else '?'} "
+                        f"xy={[round(v, 1) for v in map(float, b.xyxy[0])]} "
+                        f"conf={float(b.conf[0]):.3f}"
+                        for i, b in enumerate(last_boxes)
+                    )
+                    tl.tlog('yolo', 'DET',
+                            f"[{det_parts}] motion_px={motion_px} force={force_run}")
+                else:
+                    tl.tlog_change("tun:yolo:idle", 0, 'yolo', 'IDLE',
+                                   f"no person (motion_px={motion_px}, force={force_run})",
+                                   heartbeat=60)
 
                 # Trigger face recognition every 5 YOLO detections (~1.5 s)
                 if last_boxes and local_count % (detect_every * 5) == 0:
@@ -476,6 +493,10 @@ def face_recognition_loop():
                     if not ok:
                         continue
 
+                    # 🎛 TUNING: พยายามจับหน้า (กล้องมุมกว้าง)
+                    tl.tlog('yolo', 'FACETRY',
+                            f"tid={tid} crop={face_img.shape[1]}x{face_img.shape[0]}px source=current")
+
                     # Try recognize on the current crop
                     result = recognize_face(face_img, access_rules_cache, cam_id=0)
                     name   = result.get("name")
@@ -525,6 +546,9 @@ def face_recognition_loop():
 
                         if not identified:
                             if result["status"] == "unknown":
+                                tl.tlog('yolo', 'FACERES',
+                                        f"tid={tid} status=unknown cand={result.get('candidate')}"
+                                        f"({result.get('candidate_confidence')}) ambiguous={result.get('ambiguous_with')}")
                                 dprint_on_change(
                                     f"yolo_track_pending:{tid}", len(buf),
                                     f"⏳ TRACK {tid}: not yet identified (buffered {len(buf)} crops)",
@@ -645,6 +669,17 @@ def surv_detect_loop(cam_id):
                 if cam_id == 2:
                     with st.cam2_face_lock:
                         st.cam2_face_list = []
+                # Sticky-identity guard: only a real YOLO run with 0 boxes means "nobody here"
+                if run_surv and surv_track_ident:
+                    named = sum(1 for v in surv_track_ident.values() if v.get("name"))
+                    tl.tlog_change(f"tun:cam{cam_id}:stale_ids", (len(surv_track_ident), named), cam_id, 'TRACK',
+                                   f"empty detection: {len(surv_track_ident)} cached track(s), {named} named "
+                                   f"(clear={cfg.FRESH_TRACK_IDS})")
+                    if cfg.FRESH_TRACK_IDS:
+                        surv_track_ident.clear()
+                        surv_track_first_seen.clear()
+                        last_face_time.clear()
+                        surv_track_crops.clear()
                 # Cleanup stale tracks
                 surv_track_crops = {tid: buf for tid, buf in surv_track_crops.items()
                                     if tid in surv_track_ident}
@@ -656,6 +691,10 @@ def surv_detect_loop(cam_id):
                     if no_detect_for >= 30 and not alert_state.get("left_notified"):
                         st.unknown_alert_active[cam_id]["left_notified"] = True
                         _do_notify_unknown_left(cam_id)
+
+                # 🎛 TUNING: ถ่ายบุรทุกของกล้อง (ห่าง ๆ — นับจาก state change + heartbeat)
+                tl.tlog_change(f"tun:cam{cam_id}:idle", 0, cam_id, 'IDLE',
+                               f"no person (motion_px={motion_px}, force={force_run})", heartbeat=60)
 
                 time.sleep(cfg.SURV_DETECT_INTERVAL)
                 continue
@@ -693,6 +732,18 @@ def surv_detect_loop(cam_id):
                 f"cam{cam_id}_framesrc", rec_source.split("(")[0],
                 f"📸 CAM{cam_id}: frame source={rec_source}, buffer_size={len(best_frame_buffers[cam_id])}",
                 heartbeat=300,
+            )
+
+            # 🎛 TUNING: รายละเอียดการตรวจจับกล้องกลุ่ม 1-3 (เขียนทุก cycle ที่มีคน — สำหรับงานปรับจูน)
+            tl.tlog(
+                cam_id, 'DET',
+                "persons=[" + ", ".join(
+                    f"tid={track_ids[i]} xy={[round(v, 1) for v in map(float, b.xyxy[0])]} "
+                    f"conf={float(b.conf[0]):.3f}"
+                    for i, b in enumerate(raw_boxes)
+                )
+                + f"] motion_px={motion_px} force={force_run}"
+                  f" sharpness={sharpness:.2f} score={score:.3f} framesrc={rec_source}"
             )
 
             # ── Phase 1: ROI spatial filter (log-only) ──
@@ -758,6 +809,11 @@ def surv_detect_loop(cam_id):
                 )
             current_frame_in_door = in_door  # <-- store for update_sighting calls
             current_frame_in_exit_zone = in_exit_zone  # <-- store for update_sighting calls
+            # 🎛 TUNING: เขียน foot-point ทุก cycle ที่มีคน — เอาไว้ตรวจว่ายืนตรงไหนแล้วโซนใน calibrate_zone จับได้จริงไหม
+            tl.tlog(cam_id, 'ZONE',
+                    f"foot=({foot_x:.0f},{foot_y:.0f})px frame={w}x{h} "
+                    f"in_door={in_door} in_exit={in_exit_zone} "
+                    f"door_poly={'Y' if door_poly else '-'} exit_poly={'Y' if exit_poly else '-'}")
             # ── End Phase 1 log-only ──
 
             # ── Per-track face recognition with crop buffer ──
@@ -794,11 +850,23 @@ def surv_detect_loop(cam_id):
                 min_crop_w = cfg.MIN_FACE_CROP_WIDTH.get(cam_id, 0)
                 if min_crop_w and face_img.shape[1] < min_crop_w:
                     dprint(f"🚫 CAM{cam_id} TRACK {tid}: face crop too small ({face_img.shape[1]}px < {min_crop_w}px) — skipping")
+                    # 🎛 TUNING: face เล็กเกินไป (ตามกล้องหรืออยู่ไกล) — แก้=ขยับ/หมุนกล้องเข้าหาโดยลึก
+                    tl.tlog(cam_id, 'FACETRY',
+                            f"tid={tid} crop={face_img.shape[1]}x{face_img.shape[0]}px SKIP(<{min_crop_w}px)")
                     continue
+
+                # 🎛 TUNING: พยายามจับหน้า (กล้องกลุ่ม 1-3)
+                tl.tlog(cam_id, 'FACETRY',
+                        f"tid={tid} crop={face_img.shape[1]}x{face_img.shape[0]}px source={rec_source}")
 
                 result = recognize_face(face_img, access_rules_cache, cam_id=cam_id)
                 r_name   = result.get("name")
                 r_status = result.get("status", "unknown")
+                if not (r_name and r_status != "unknown"):
+                    # 🎛 TUNING: บันทึกทุกช่องรายการที่ไม่จับได้จาก track นี้ (พวก buffer-retry จะโดนจับแยก)
+                    tl.tlog(cam_id, 'FACERES',
+                            f"tid={tid} status=unknown cand={result.get('candidate')}"
+                            f"({result.get('candidate_confidence')}) ambiguous={result.get('ambiguous_with')}")
                 last_face_result = result  # capture for multi-frame voting
 
                 if r_name and r_status != "unknown":
@@ -844,6 +912,9 @@ def surv_detect_loop(cam_id):
                             surv_vote_tid_map[candidate] = tid
                             surv_vote_last_seen[candidate] = now
                             vote_thresh = acc_cfg.SURV_VOTE_THRESHOLD.get(cam_id, 3)
+                            tl.tlog(cam_id, 'VOTE',
+                                    f"candidate={candidate} conf={cand_conf} "
+                                    f"votes={surv_vote_counts[candidate]}/{vote_thresh}")
                             if surv_vote_counts[candidate] >= vote_thresh:
                                 rule_vote = next(
                                     (r for r in access_rules_cache if r.get("face_folder") == candidate),

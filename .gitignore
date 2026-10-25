@@ -22,3 +22,5 @@ detector_fixed.py
 debug_poly.py
 package-lock.json
 detection_log_analysis.txt
+detection/tuning_log.txt
+detection/tuning_log.txt.*
