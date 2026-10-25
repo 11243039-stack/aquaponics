@@ -27,6 +27,10 @@ MIN_STAY_SEC          = 30  # never allow EXIT within N sec of entering
 ZONE_ENFORCE   = False  # Phase 1b (drop walkway frames): not implemented — placeholder, no effect
 EXIT_NEW_LOGIC = True   # Phase 2: door / exit-zone EXIT paths (state_machine.py) — the only live phase flag
 PENDING_ENTER  = False  # Phase 3 (PENDING ENTER): not implemented — placeholder, no effect
+# B4 (2026-10-25): cam1_solo is blocked for ENTRY_WINDOW_SEC after an unidentified track at cam1.
+# False (log-only) = any unidentified track blocks, incl. the entrant's own first frames;
+# True = only a track still unidentified after UNKNOWN_DEFER_SEC (a real stranger) blocks.
+CAM1_BLOCK_PERSISTENT_UNKNOWN_ONLY = False
 
 CAM_LABELS = {1: "入口", 2: "室內", 3: "出口", 'yolo': "全景"}
 

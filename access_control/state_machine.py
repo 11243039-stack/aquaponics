@@ -148,6 +148,17 @@ def unified_state_machine():
                             f"🏠 STATE {face_folder}: inside={state['inside']} cam1={cam1}({cam1_conf:.2f}) cam2={cam2}({cam2_conf:.2f}) yolo={yolo_seen}({yolo_conf:.2f}) cam3={cam3} → cam1_solo={cam1_solo}(block={cam2_unknown_block}) cam2_solo={cam2_solo} yolo_solo={yolo_solo} cross={cross_conf}",
                             heartbeat=300,
                         )
+                        # B4 log-only: would the persistent-unknown rule block cam1_solo differently?
+                        _blk_any  = (now - st.cam1_last_any_unknown_time) < cfg.ENTRY_WINDOW_SEC
+                        _blk_pers = (now - st.cam1_last_persistent_unknown_time) < cfg.ENTRY_WINDOW_SEC
+                        if cam1 and cam1_conf >= cfg.CAM2_SOLO_CONFIDENCE and _blk_any != _blk_pers:
+                            dprint_on_change(
+                                f"b4:{face_folder}", (_blk_any, _blk_pers),
+                                f"🧪 B4 {face_folder}: cam1_solo blocked={_blk_any} (any unidentified track) "
+                                f"vs blocked={_blk_pers} (only tracks unidentified >= UNKNOWN_DEFER_SEC) "
+                                f"— in use: {'persistent' if cfg.CAM1_BLOCK_PERSISTENT_UNKNOWN_ONLY else 'any'}",
+                                heartbeat=60,
+                            )
                         _phase0_compare_log(face_folder, state, now, branch='ENTER',
                                             old_decision='ENTER' if (cam1_solo or cam2_solo or cross_conf or yolo_solo) else 'STAY')
                         if cam1_solo or cam2_solo or cross_conf or yolo_solo:

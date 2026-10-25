@@ -47,7 +47,15 @@ BEST_FRAME_BUFFER_SIZE = 5
 # ── Track buffer: per track_id keep N recent face crops + identity ──
 TRACK_BUFFER_SIZE     = 2          # max crops per track
 TRACK_CLEANUP_TIMEOUT = 5.0        # seconds without sighting → remove track
-FRESH_TRACK_IDS       = False      # False = log-only (count stale ids on empty detection); True = clear track state
+# ── Group B (2026-10-25): one flag per fix, False = log-only (writes "🧪 Bx" lines to detailed_log.txt
+#    showing where the new logic would decide differently; the decision itself stays the old one) ──
+FRESH_TRACK_IDS       = False      # B1 cam 2-4 tracker: True = track ids never repeat, a motion-skipped cycle keeps tracks,
+                                   #    a track (and its cached identity) is dropped only after TRACK_MAX_MISSES YOLO runs
+                                   #    without it → a new person can no longer inherit the previous person's identity
+TRACK_MAX_MISSES      = 2          # B1: YOLO runs in a row (~0.5 s each) a track may be missed before it is gone
+YOLO_SIGHTING_CURRENT_ONLY = False # B2 攝影機 1: True = feed update_sighting only for tracks in the current frame
+MULTI_PERSON_SIGHTINGS     = False # B3 cam 2-4: True = every identified person in the frame reaches update_sighting,
+                                   #    each with the zone flags of their own box (False = only the last one, first box)
 UNKNOWN_DEFER_SEC     = 8          # wait N sec before sending "unknown" alert (CAM1 entrance door)
 
 # ── Minimum face crop size (pixels) per camera — skip tiny faces (far away) ──

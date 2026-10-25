@@ -20,7 +20,9 @@ unknown_last_alert = {}  # {cam_id: last_alert_timestamp}
 unknown_alert_lock = threading.Lock()
 unknown_alert_active = {}    # {cam_id: {"alerted_at": float, "left_notified": bool}}
 unknown_last_seen   = {}    # {cam_id: float} — last time any person was detected by cam
-cam1_last_unknown_time = 0.0  # timestamp when cam1 (entrance) last detected an unknown person
+cam1_last_unknown_time = 0.0  # timestamp when cam1 (entrance) last detected an unknown person (rule picked by B4 flag)
+cam1_last_any_unknown_time = 0.0         # B4: any unidentified track at cam1 (old rule)
+cam1_last_persistent_unknown_time = 0.0  # B4: track unidentified for >= UNKNOWN_DEFER_SEC (new rule)
 
 # ── Dashboard lists ──────────────────────────────────────────
 latest_face_list          = []   # list of {name, status, confidence, detected_at}

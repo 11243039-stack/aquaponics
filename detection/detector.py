@@ -77,7 +77,7 @@ def _compute_iou(box_a, box_b):
     return inter / (a_area + b_area - inter + 1e-8)
 
 
-def _match_boxes(prev_boxes, curr_boxes, iou_thresh=None, frame_width=640):
+def _match_boxes(prev_boxes, curr_boxes, iou_thresh=None, frame_width=640, start_id=None):
     """
     Match current frame boxes to previous tracks.
     1. Primary: IoU (threshold 0.15) — high overlap = same track
@@ -93,6 +93,8 @@ def _match_boxes(prev_boxes, curr_boxes, iou_thresh=None, frame_width=640):
     matched   = {}
     used_tids = set()
     next_id = (max([tid for _, tid in prev_boxes], default=0) + 1) if prev_boxes else 1
+    if start_id is not None:          # B1: caller keeps a per-camera counter so ids never repeat
+        next_id = max(next_id, start_id)
 
     for ci, cb in enumerate(curr_boxes):
         cb_xyxy = [float(cb[0]), float(cb[1]), float(cb[2]), float(cb[3])]
@@ -325,10 +327,22 @@ def yolo_capture_loop():
                     # Feed YOLO-cam sightings into unified state machine (via track_identity)
                     with track_buffer_lock:
                         current_tracks = track_identity.copy()
+                    # B2: track_identity also holds tracks that already left the frame (it is only
+                    # cleaned when face-rec work arrives) → their names were "seen" again on every
+                    # YOLO run → phantom 'yolo solo' ENTER / desk veto for someone who left.
+                    in_frame   = {t for t in last_track_ids if t is not None}
+                    fed_names  = set()
+                    stale_only = {}
                     for tid, r in current_tracks.items():
                         r_name   = r.get("name")
                         r_status = r.get("status", "unknown")
                         if r_name and r_status != "unknown":
+                            if tid in in_frame:
+                                fed_names.add(r_name)
+                            else:
+                                stale_only.setdefault(r_name, tid)
+                                if cfg.YOLO_SIGHTING_CURRENT_ONLY:
+                                    continue
                             folder = next(
                                 (rule["face_folder"] for rule in access_rules_cache
                                  if rule["name"] == r_name),
@@ -337,6 +351,16 @@ def yolo_capture_loop():
                             update_sighting(folder, r_name, 'yolo',
                                             confidence=r.get("confidence", 0.0),
                                             in_door=current_frame_in_door)
+                    for s_name, s_tid in stale_only.items():
+                        if s_name not in fed_names:
+                            dprint_on_change(
+                                f"b2:{s_name}", s_tid,
+                                f"🧪 B2 YOLO: {s_name} sighted via track {s_tid}, which is not in this frame "
+                                f"(stale identity) — "
+                                + ("skipped (YOLO_SIGHTING_CURRENT_ONLY=True)" if cfg.YOLO_SIGHTING_CURRENT_ONLY
+                                   else "YOLO_SIGHTING_CURRENT_ONLY=True would skip it"),
+                                heartbeat=60,
+                            )
                     # Unknown tracks are handled deferred via _cleanup_stale_tracks
                     # so we don't call update_unknown_sighting here anymore
 
@@ -584,6 +608,59 @@ def face_recognition_loop():
             time.sleep(1)
 
 
+def _feed_surv_sighting(cam_id, name, result, in_door_flag, in_exit_flag, rec_img):
+    """Send one identified person from a surveillance camera to the state machine.
+
+    Same per-camera rules as before (moved out of surv_detect_loop so B3 can call it
+    once per person): cam2 / cam3 go through _cast_vote, cam1 marks the door when
+    CAM1_SEEN_AS_DOOR, cam3 still passes no exit-zone flag.
+    """
+    status = result.get("status")
+    face_folder = next(
+        (r["face_folder"] for r in access_rules_cache if r["name"] == name),
+        name,
+    )
+    conf = result.get("confidence", 0.0)
+    print(f"👁️  CAM{cam_id} sees {name} ({status}) conf={conf:.2f} → calling update_sighting")
+
+    if cam_id == 2:
+        if _cast_vote(cam_id, face_folder):
+            print(f"📝 CAM2: vote passed, update_sighting + occupancy for {name}")
+            update_sighting(face_folder, name, cam_id, confidence=conf,
+                                            in_door=in_door_flag,
+                                            in_exit_zone=in_exit_flag)
+            update_occupancy_last_seen(name)
+        else:
+            print(f"📝 CAM2: vote NOT passed for {name}")
+    elif cam_id == 3:
+        if _cast_vote(cam_id, face_folder):
+            print(f"📝 CAM3: vote passed, update_sighting + occupancy for {name}")
+            update_sighting(face_folder, name, cam_id, confidence=conf,
+                                            in_door=in_door_flag)
+            update_occupancy_last_seen(name)
+        else:
+            print(f"📝 CAM3: vote NOT passed for {name}")
+    else:
+        # cam1 (入口) ส่องระดับเอวขึ้นไป — ไม่เห็นพื้น → foot-point polygon ใช้ไม่ได้
+        # (foot-point = ขอบล่างของตัวที่ถูกตัด ลอยตามระยะห่างจากกล้อง)
+        # แต่ FOV ของ cam1 มองเฉพาะช่องประตู → CAM1_SEEN_AS_DOOR=True:
+        # จำหน้าสำเร็จที่ cam1 = อยู่ที่ประตู → mark last_door_seen ทันที
+        if cam_id == 1 and acc_cfg.CAM1_SEEN_AS_DOOR:
+            print(f"📝 CAM1: seen-as-door (face recognized) → marking door for {name}")
+            update_sighting(face_folder, name, cam_id, confidence=conf,
+                                            in_door=True,
+                                            in_exit_zone=False)
+            update_occupancy_last_seen(name)
+        elif _cast_vote(cam_id, face_folder):
+            print(f"📝 CAM{cam_id}: vote passed, update_sighting + occupancy for {name}")
+            update_sighting(face_folder, name, cam_id, confidence=conf,
+                                            in_door=in_door_flag)
+            update_occupancy_last_seen(name)
+        else:
+            print(f"📝 CAM{cam_id}: vote NOT passed for {name}")
+    events.last_recognized_frames[face_folder] = rec_img.copy()
+
+
 def surv_detect_loop(cam_id):
     """
     Low-fps person detection + face recognition on a surveillance camera.
@@ -606,6 +683,10 @@ def surv_detect_loop(cam_id):
     surv_vote_tid_map      = {}  # {candidate_folder: track_id} — which track to tag
     surv_vote_last_seen    = {}  # {candidate_folder: timestamp} — for vote expiry
     last_face_time       = {}  # {track_id: timestamp} — face recognition rate-limit
+    b1_tracks            = {}  # B1 enforce: {track_id: (box_xyxy, missed_yolo_runs)}
+    b1_next_tid          = 1   # B1 enforce: ids never repeat
+    b1_last_present      = {}  # B1 log-only: {track_id: last time the id was in a frame}
+    surv_track_born      = {}  # B4: {track_id: first time seen} — how long a track has been unidentified
 
     while runtime.running:
         try:
@@ -646,12 +727,64 @@ def surv_detect_loop(cam_id):
                     results = surv_model(img, classes=[0], verbose=False)
                 raw_boxes = [b for b in results[0].boxes if float(b.conf[0]) >= cfg.MIN_CONFIDENCE]
 
-            # Match current detections to previous tracks via IoU
+            # Match current detections to tracks
             box_xyxy = [b.xyxy[0] for b in raw_boxes]
-            match = _match_boxes(prev_tracks, box_xyxy)
-            prev_tracks = [(box_xyxy[ci], match[ci]) for ci in sorted(match.keys())]
+            if cfg.FRESH_TRACK_IDS:
+                # B1 enforce: ids never repeat; a motion-skipped cycle (no YOLO run) leaves the
+                # tracks untouched; a track — and its cached identity — is dropped only after
+                # YOLO missed it TRACK_MAX_MISSES runs in a row.
+                if run_surv:
+                    match = _match_boxes([(b, t) for t, (b, _) in b1_tracks.items()],
+                                         box_xyxy, start_id=b1_next_tid)
+                    for ci, t in match.items():
+                        b1_tracks[t] = (box_xyxy[ci], 0)
+                    if match:
+                        b1_next_tid = max(b1_next_tid, max(match.values()) + 1)
+                    seen_now = set(match.values())
+                    for t in list(b1_tracks):
+                        if t in seen_now:
+                            continue
+                        b_old, misses = b1_tracks[t]
+                        if misses + 1 > cfg.TRACK_MAX_MISSES:
+                            del b1_tracks[t]
+                            gone = surv_track_ident.pop(t, None)
+                            surv_track_first_seen.pop(t, None)
+                            last_face_time.pop(t, None)
+                            surv_track_crops.pop(t, None)
+                            if gone and gone.get("name"):
+                                dprint(f"🧪 B1 CAM{cam_id}: track {t} ({gone.get('name')}) left → identity dropped")
+                        else:
+                            b1_tracks[t] = (b_old, misses + 1)
+                else:
+                    match = {}
+            else:
+                prev_ids = {t for _, t in prev_tracks}
+                match = _match_boxes(prev_tracks, box_xyxy)
+                prev_tracks = [(box_xyxy[ci], match[ci]) for ci in sorted(match.keys())]
+                # B1 log-only: a new track (id not in the previous cycle — the old tracker restarts
+                # ids at 1 after every empty or motion-skipped cycle) whose id already has a cached
+                # identity inherits that name with no face recognition = the identity-transfer bug.
+                for ci, t in match.items():
+                    ident = surv_track_ident.get(t)
+                    if t not in prev_ids and ident and ident.get("name"):
+                        gap = now - b1_last_present.get(t, now)
+                        dprint_on_change(
+                            f"b1:{cam_id}:{t}", ident.get("name"),
+                            f"🧪 B1 CAM{cam_id}: new track {t} inherits cached identity {ident.get('name')} "
+                            f"(conf {ident.get('confidence', 0):.2f}, id last seen {gap:.0f}s ago) without face-rec "
+                            f"— FRESH_TRACK_IDS=True would run face-rec for it",
+                            heartbeat=60,
+                        )
 
             track_ids = [match[i] for i in range(len(raw_boxes))]
+            for t in track_ids:
+                b1_last_present[t] = now
+                surv_track_born.setdefault(t, now)
+            if run_surv:   # B4: forget tracks that are gone (motion-skipped cycles keep them)
+                alive = set(b1_tracks) if cfg.FRESH_TRACK_IDS else set(track_ids)
+                for t in list(surv_track_born):
+                    if t not in alive:
+                        del surv_track_born[t]
 
             # Always buffer frames that contain people (for best-frame selection)
             if raw_boxes:
@@ -674,12 +807,8 @@ def surv_detect_loop(cam_id):
                     named = sum(1 for v in surv_track_ident.values() if v.get("name"))
                     tl.tlog_change(f"tun:cam{cam_id}:stale_ids", (len(surv_track_ident), named), cam_id, 'TRACK',
                                    f"empty detection: {len(surv_track_ident)} cached track(s), {named} named "
-                                   f"(clear={cfg.FRESH_TRACK_IDS})")
-                    if cfg.FRESH_TRACK_IDS:
-                        surv_track_ident.clear()
-                        surv_track_first_seen.clear()
-                        last_face_time.clear()
-                        surv_track_crops.clear()
+                                   f"(FRESH_TRACK_IDS={cfg.FRESH_TRACK_IDS}: "
+                                   f"{'dropped per track after TRACK_MAX_MISSES' if cfg.FRESH_TRACK_IDS else 'kept'})")
                 # Cleanup stale tracks
                 surv_track_crops = {tid: buf for tid, buf in surv_track_crops.items()
                                     if tid in surv_track_ident}
@@ -808,6 +937,13 @@ def surv_detect_loop(cam_id):
                     heartbeat=120,
                 )
             current_frame_in_door = in_door  # <-- store for update_sighting calls
+
+            def _zone_flags(b):
+                """(in_door, in_exit) for one person's own box (B3) — same polygons/foot-point rule."""
+                fx = (float(b[0]) + float(b[2])) / 2
+                fy = float(b[3])
+                return (point_in_poly(fx, fy, door_poly_px) if door_poly_px else False,
+                        point_in_poly(fx, fy, exit_poly_px) if exit_poly_px else False)
             current_frame_in_exit_zone = in_exit_zone  # <-- store for update_sighting calls
             # 🎛 TUNING: เขียน foot-point ทุก cycle ที่มีคน — เอาไว้ตรวจว่ายืนตรงไหนแล้วโซนใน calibrate_zone จับได้จริงไหม
             tl.tlog(cam_id, 'ZONE',
@@ -1002,59 +1138,57 @@ def surv_detect_loop(cam_id):
                         surv_track_first_seen.pop(tid, None)
                         break  # one alert per cycle (cooldown handles the rest)
 
-            if name and final_result is not None:
-                face_folder = next(
-                    (r["face_folder"] for r in access_rules_cache if r["name"] == name),
-                    name,
-                )
-                conf = final_result.get("confidence", 0.0)
-                print(f"👁️  CAM{cam_id} sees {name} ({status}) conf={conf:.2f} → calling update_sighting")
+            # Identified people in this cycle, one per name (highest confidence), with their own box
+            people = {}
+            for tid, box in zip(track_ids, raw_boxes):
+                r = surv_track_ident.get(tid)
+                if r and r.get("name") and r.get("status") != "unknown":
+                    if r["name"] not in people or r.get("confidence", 0) > people[r["name"]][1].get("confidence", 0):
+                        people[r["name"]] = (box, r)
 
-                if cam_id == 2:
-                    if _cast_vote(cam_id, face_folder):
-                        print(f"📝 CAM2: vote passed, update_sighting + occupancy for {name}")
-                        update_sighting(face_folder, name, cam_id, confidence=conf,
-                                                        in_door=current_frame_in_door,
-                                                        in_exit_zone=current_frame_in_exit_zone)
-                        update_occupancy_last_seen(name)
-                    else:
-                        print(f"📝 CAM2: vote NOT passed for {name}")
-                elif cam_id == 3:
-                    if _cast_vote(cam_id, face_folder):
-                        print(f"📝 CAM3: vote passed, update_sighting + occupancy for {name}")
-                        update_sighting(face_folder, name, cam_id, confidence=conf,
-                                                        in_door=current_frame_in_door)
-                        update_occupancy_last_seen(name)
-                    else:
-                        print(f"📝 CAM3: vote NOT passed for {name}")
-                else:
-                    # cam1 (入口) ส่องระดับเอวขึ้นไป — ไม่เห็นพื้น → foot-point polygon ใช้ไม่ได้
-                    # (foot-point = ขอบล่างของตัวที่ถูกตัด ลอยตามระยะห่างจากกล้อง)
-                    # แต่ FOV ของ cam1 มองเฉพาะช่องประตู → CAM1_SEEN_AS_DOOR=True:
-                    # จำหน้าสำเร็จที่ cam1 = อยู่ที่ประตู → mark last_door_seen ทันที
-                    if cam_id == 1 and acc_cfg.CAM1_SEEN_AS_DOOR:
-                        print(f"📝 CAM1: seen-as-door (face recognized) → marking door for {name}")
-                        update_sighting(face_folder, name, cam_id, confidence=conf,
-                                                        in_door=True,
-                                                        in_exit_zone=False)
-                        update_occupancy_last_seen(name)
-                    elif _cast_vote(cam_id, face_folder):
-                        print(f"📝 CAM{cam_id}: vote passed, update_sighting + occupancy for {name}")
-                        update_sighting(face_folder, name, cam_id, confidence=conf,
-                                                        in_door=current_frame_in_door)
-                        update_occupancy_last_seen(name)
-                    else:
-                        print(f"📝 CAM{cam_id}: vote NOT passed for {name}")
-                events.last_recognized_frames[face_folder] = rec_img.copy()
+            if cfg.MULTI_PERSON_SIGHTINGS:
+                # B3 enforce: everyone identified in the frame reaches the state machine,
+                # each with the zone flags of their own box.
+                for p_name, (p_box, p_res) in people.items():
+                    p_door, p_exit = _zone_flags(p_box.xyxy[0])
+                    _feed_surv_sighting(cam_id, p_name, p_res, p_door, p_exit, rec_img)
+            elif name and final_result is not None:
+                _feed_surv_sighting(cam_id, name, final_result,
+                                    current_frame_in_door, current_frame_in_exit_zone, rec_img)
+                # B3 log-only: other identified people in the same frame get no sighting, and the
+                # zone flags come from the first box, not from this person's box.
+                missed = sorted(n for n in people if n != name)
+                if missed:
+                    dprint_on_change(
+                        f"b3:{cam_id}:missed", tuple(missed),
+                        f"🧪 B3 CAM{cam_id}: also identified {missed} but only {name} reaches update_sighting "
+                        f"— MULTI_PERSON_SIGHTINGS=True would sight all",
+                        heartbeat=60,
+                    )
+                if name in people:
+                    own = _zone_flags(people[name][0].xyxy[0])
+                    if own != (current_frame_in_door, current_frame_in_exit_zone):
+                        dprint_on_change(
+                            f"b3:{cam_id}:zone", (name, own),
+                            f"🧪 B3 CAM{cam_id}: {name} zone from first box door/exit="
+                            f"{current_frame_in_door}/{current_frame_in_exit_zone}, own box {own[0]}/{own[1]}",
+                            heartbeat=60,
+                        )
 
             # ── Track when cam1 (entrance) detects unknown → used to block cam1_solo ──
             if cam_id == 1 and raw_boxes:
                 any_unknown = False
+                persistent_unknown = False   # B4: unidentified for >= UNKNOWN_DEFER_SEC = a real stranger
                 for tid in track_ids:
                     if tid not in surv_track_ident or surv_track_ident[tid].get("status") == "unknown":
                         any_unknown = True
-                        break
+                        if now - surv_track_born.get(tid, now) >= cfg.UNKNOWN_DEFER_SEC:
+                            persistent_unknown = True
                 if any_unknown:
+                    st.cam1_last_any_unknown_time = now
+                if persistent_unknown:
+                    st.cam1_last_persistent_unknown_time = now
+                if persistent_unknown if acc_cfg.CAM1_BLOCK_PERSISTENT_UNKNOWN_ONLY else any_unknown:
                     st.cam1_last_unknown_time = now
 
             # Update dashboard — cam_id==2 is the face-level camera (index 2)
