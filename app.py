@@ -16,7 +16,6 @@ from detection import capture, events, runtime
 from detection import cleanup as det_cleanup
 from detection import config as dcfg
 from detection import detector
-from detection.detector import lock
 from detection.face_utils import (
     save_face_image, delete_face_folder, list_face_photos,
     get_first_photo_path, delete_face_photo, analyze_face_for_guide,
@@ -121,31 +120,6 @@ def send_fault_alert():
         return jsonify({'error': str(e)}), 500
 
 
-@app.route('/api/send-trend-alert', methods=['POST'])
-@login_required
-def send_trend_alert():
-    try:
-        data = request.get_json()
-        tank_id  = data.get('tank_id', '?')
-        sensor   = data.get('sensor', '')
-        value    = data.get('value', '')
-        direction = data.get('direction', '')
-        eta_sec  = data.get('eta_sec', 0)
-        message = (
-            f"⚠️ 趨勢預警！\n"
-            f"{direction}\n"
-            f"🐟 魚缸 {tank_id} - {sensor}：{value}\n"
-            f"⏱ 預計約 {eta_sec} 秒後超出標準範圍\n"
-            f"🕐 {time.strftime('%Y/%m/%d %H:%M:%S')}\n"
-            f"📍 魚菜共生監控系統"
-        )
-        send_telegram_notification(message)
-        return jsonify({'ok': True})
-    except Exception as e:
-        print(f"❌ TREND ALERT: {e}")
-        return jsonify({'error': str(e)}), 500
-
-
 @app.route('/api/send-sensor-message', methods=['POST'])
 @login_required
 def send_sensor_message():
@@ -158,39 +132,6 @@ def send_sensor_message():
         return jsonify({'error': 'empty message'}), 400
     except Exception as e:
         print(f"❌ SENSOR MSG: {e}")
-        return jsonify({'error': str(e)}), 500
-
-
-@app.route('/api/sensor-data')
-@login_required
-def get_sensor_data():
-    connection = get_db_connection()
-    try:
-        with connection.cursor() as cursor:
-            cursor.execute("SELECT * FROM sensordata ORDER BY timestamp DESC LIMIT 1")
-            result = cursor.fetchone()
-        print("✅ GET DATA: Sensor data retrieved successfully")
-        return jsonify(normalize_sensor_data(result) or {})
-    except Exception as e:
-        print(f"❌ GET DATA: Failed to retrieve sensor data - {e}")
-        return jsonify({'error': str(e)}), 500
-    finally:
-        connection.close()
-
-
-@app.route('/api/detection-stats')
-@login_required
-def get_detection_stats():
-    try:
-        with lock:
-            stats = {
-                'current_people': detector.current_person_count,
-                'daily_total': detector.daily_detection_total,
-                'last_detection': detector.last_detection_timestamp
-            }
-        return jsonify(stats)
-    except Exception as e:
-        print(f"❌ GET DATA: Failed to retrieve detection stats - {e}")
         return jsonify({'error': str(e)}), 500
 
 
@@ -242,52 +183,6 @@ def get_room_status():
             if m.get("inside")
         ]
     return jsonify({"count": len(occupants), "occupants": occupants})
-
-
-@app.route('/api/occupancy')
-@login_required
-def api_occupancy():
-    """Event-based occupancy (from ENTER/EXIT events, more reliable than camera detection)"""
-    occ = st.get_occupancy()
-    now = time.time()
-    return jsonify({
-        "count": len(occ),
-        "persons": [
-            {
-                "name":       name,
-                "entry_time": datetime.fromtimestamp(info["entry_time"]).strftime("%Y/%m/%d %H:%M:%S"),
-                "last_seen":  datetime.fromtimestamp(info["last_seen"]).strftime("%Y/%m/%d %H:%M:%S"),
-                "seconds_since_seen": int(now - info["last_seen"]),
-            }
-            for name, info in occ.items()
-        ]
-    })
-
-
-@app.route('/api/room/events')
-@login_required
-def get_room_events():
-    conn = None
-    try:
-        limit = min(int(request.args.get("limit", 50)), 200)
-        conn  = get_db_connection()
-        with conn.cursor() as cur:
-            cur.execute(
-                "SELECT id, event_type, person_name, face_folder, cam_id, "
-                "DATE_FORMAT(timestamp, '%%Y/%%m/%%d %%H:%%i:%%S') AS timestamp "
-                "FROM room_events ORDER BY timestamp DESC LIMIT %s",
-                (limit,)
-            )
-            events_list = cur.fetchall()
-        return jsonify({"events": events_list})
-    except Exception as e:
-        return jsonify({"error": str(e)}), 500
-    finally:
-        if conn:
-            try:
-                conn.close()
-            except Exception:
-                pass
 
 
 @app.route('/api/face-photo/<face_folder>')
@@ -600,7 +495,8 @@ def get_tank_sensor_data(tank_id):
     connection = get_tank_db_connection()
     try:
         with connection.cursor() as cursor:
-            cursor.execute(f"SELECT * FROM `{table}` ORDER BY timestamp DESC LIMIT 1")
+            # id 與 Timestamp 同步遞增（Node-RED 依時間順序寫入）→ 走主鍵，不用全表掃描（~140 ms → 0.2 ms）
+            cursor.execute(f"SELECT * FROM `{table}` ORDER BY id DESC LIMIT 1")
             result = cursor.fetchone()
         normalized = normalize_sensor_data(result) or {}
         if result and result.get('Timestamp'):
@@ -611,28 +507,6 @@ def get_tank_sensor_data(tank_id):
         return jsonify(normalized)
     except Exception as e:
         print(f"❌ GET DATA: Failed to retrieve {table} data - {e}")
-        return jsonify({'error': str(e)}), 500
-    finally:
-        connection.close()
-
-
-@app.route('/api/sensor-history/<int:hours>')
-@login_required
-def get_sensor_history(hours):
-    connection = get_db_connection()
-    try:
-        with connection.cursor() as cursor:
-            cursor.execute("""
-                SELECT * FROM sensordata
-                WHERE timestamp >= DATE_SUB(NOW(), INTERVAL %s HOUR)
-                ORDER BY timestamp ASC
-            """, (hours,))
-            results = cursor.fetchall()
-        normalized_results = [normalize_sensor_data(row) for row in results]
-        print(f"✅ GET DATA: Retrieved {len(normalized_results)} records for last {hours} hours")
-        return jsonify(normalized_results)
-    except Exception as e:
-        print(f"❌ GET DATA: Failed to retrieve history data - {e}")
         return jsonify({'error': str(e)}), 500
     finally:
         connection.close()
@@ -690,6 +564,9 @@ def init_system():
         t4 = threading.Thread(target=det_cleanup.cleanup_old_captures, daemon=True)
         t4.start()
         print("✅ CLEANUP: capture cleanup thread started")
+        if detector.door_vision.start():
+            print("🧪 DOOR SHADOW: door monitor + shadow face reader + shadow decider started "
+                  "(log-only → detection/door_shadow_log.txt)")
         return True
     except Exception as e:
         print(f"❌ SYSTEM: 初始化失敗 - {e}")
@@ -1070,29 +947,52 @@ def tank_page(tank_id):
     return send_file('tank.html')
 
 
+HISTORY_MAX_POINTS = 720   # 圖表點數上限：7 天原始資料 ~6 萬點/缸 → 依時間分段
+SENSOR_KEYS = ('DO_mgl', 'Temperature_C', 'pH')
+
+
 @app.route('/api/sensor-history/tank/<int:tank_id>/<int:hours>')
 @login_required
 def get_tank_sensor_history(tank_id, hours):
     if tank_id not in VALID_TANKS:
         return jsonify({'error': 'Invalid tank ID'}), 400
     table = VALID_TANKS[tank_id]
+    hours = max(1, min(hours, 24 * 31))
+    # 每段送 2 點（最低、最高）→ 段數 = 上限 / 2；1h→10s（≈原始資料）, 24h→240s, 7d→1680s
+    bucket_sec = max(1, -(-hours * 3600 // (HISTORY_MAX_POINTS // 2)))
     connection = get_tank_db_connection()
     try:
         with connection.cursor() as cursor:
+            # 取每段的最低/最高而不是平均：平均會把短暫超標（例如 pH 9.1）抹平看不到
+            # 0 = 感測器沒值（Node-RED 補 0），前端本來就當缺值不畫 → 排除
             cursor.execute(f"""
-                SELECT * FROM `{table}`
+                SELECT MIN(`Timestamp`) AS t_first,
+                       MAX(`Timestamp`) AS t_last,
+                       MIN(NULLIF(`DO_mgl`, 0))        AS DO_mgl_lo,
+                       MAX(NULLIF(`DO_mgl`, 0))        AS DO_mgl_hi,
+                       MIN(NULLIF(`Temperature_C`, 0)) AS Temperature_C_lo,
+                       MAX(NULLIF(`Temperature_C`, 0)) AS Temperature_C_hi,
+                       MIN(NULLIF(`pH`, 0))            AS pH_lo,
+                       MAX(NULLIF(`pH`, 0))            AS pH_hi
+                FROM `{table}`
                 WHERE `Timestamp` >= DATE_SUB(NOW(), INTERVAL %s HOUR)
-                ORDER BY `Timestamp` ASC
-            """, (hours,))
+                GROUP BY FLOOR(UNIX_TIMESTAMP(`Timestamp`) / %s)
+                ORDER BY t_first ASC
+            """, (hours, bucket_sec))
             results = cursor.fetchall()
-        normalized = []
+
+        def _point(ts, suffix, r):
+            return {
+                'timestamp': ts.strftime('%Y-%m-%dT%H:%M:%S'),
+                **{k: (None if r[k + suffix] is None else round(r[k + suffix], 3)) for k in SENSOR_KEYS},
+            }
+
+        rows = []
         for r in results:
-            nr = normalize_sensor_data(r)
-            ts = nr.get('timestamp')
-            if ts and hasattr(ts, 'strftime'):
-                nr['timestamp'] = ts.strftime('%Y-%m-%dT%H:%M:%S')
-            normalized.append(nr)
-        return jsonify(normalized)
+            rows.append(_point(r['t_first'], '_lo', r))
+            if r['t_last'] != r['t_first']:
+                rows.append(_point(r['t_last'], '_hi', r))
+        return jsonify(rows)
     except Exception as e:
         print(f"❌ GET DATA: Failed to retrieve {table} history - {e}")
         return jsonify({'error': str(e)}), 500
@@ -1116,40 +1016,6 @@ def serve_detection_image(filename):
     if safe and inside and os.path.isfile(path):
         return send_file(path)
     return jsonify({'error': 'Image not found'}), 404
-
-
-@app.route('/api/detection-history')
-@login_required
-def get_detection_history():
-    page  = request.args.get('page',  1,  type=int)
-    limit = request.args.get('limit', 12, type=int)
-    offset = (page - 1) * limit
-    connection = get_db_connection()
-    try:
-        with connection.cursor() as cursor:
-            cursor.execute("""
-                SELECT * FROM detection_logs
-                ORDER BY timestamp DESC
-                LIMIT %s OFFSET %s
-            """, (limit, offset))
-            results = cursor.fetchall()
-            cursor.execute("SELECT COUNT(*) as total FROM detection_logs")
-            total = cursor.fetchone()['total']
-            cursor.execute("""
-                SELECT COUNT(*) as today
-                FROM detection_logs
-                WHERE DATE(timestamp) = CURDATE()
-            """)
-            today = cursor.fetchone()['today']
-        for r in results:
-            if r.get('timestamp'):
-                r['timestamp'] = r['timestamp'].strftime('%Y-%m-%d %H:%M:%S')
-        return jsonify({'data': results, 'total': total, 'today': today, 'page': page})
-    except Exception as e:
-        print(f"❌ GET DATA: Failed to retrieve detection history - {e}")
-        return jsonify({'error': str(e)}), 500
-    finally:
-        connection.close()
 
 
 @app.route('/video_feed')

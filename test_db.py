@@ -112,27 +112,19 @@ def test_api_routes():
         
         print("\n📡 TESTING API ROUTES:")
         
-        # Test sensor data endpoint
-        try:
-            response = requests.get('http://localhost:5000/api/sensor-data', timeout=5)
-            if response.status_code == 200:
-                data = response.json()
-                print(f"✅ /api/sensor-data: OK - {data}")
-            else:
-                print(f"⚠️  /api/sensor-data: HTTP {response.status_code}")
-        except Exception as e:
-            print(f"❌ /api/sensor-data: CONNECTION FAILED - {e}")
-        
-        # Test history endpoint
-        try:
-            response = requests.get('http://localhost:5000/api/sensor-history/24', timeout=5)
-            if response.status_code == 200:
-                data = response.json()
-                print(f"✅ /api/sensor-history/24: OK - {len(data)} records")
-            else:
-                print(f"⚠️  /api/sensor-history/24: HTTP {response.status_code}")
-        except Exception as e:
-            print(f"❌ /api/sensor-history/24: CONNECTION FAILED - {e}")
+        # /api/sensor-data และ /api/sensor-history/<hours> ถูกลบแล้ว (อ่านตาราง sensordata ที่ไม่มีอยู่จริง)
+        # route ทั้งสองต้อง login → ไม่ได้ login จะได้ 401 = route ยังทำงานอยู่
+        for path in ('/api/sensor-data/tank/1', '/api/sensor-history/tank/1/24'):
+            try:
+                response = requests.get(f'http://localhost:5000{path}', timeout=5)
+                if response.status_code == 200:
+                    print(f"✅ {path}: OK - {response.json()!s:.200}")
+                elif response.status_code == 401:
+                    print(f"✅ {path}: route OK (HTTP 401 — login required)")
+                else:
+                    print(f"⚠️  {path}: HTTP {response.status_code}")
+            except Exception as e:
+                print(f"❌ {path}: CONNECTION FAILED - {e}")
             
     except ImportError:
         print("⚠️  'requests' library not installed. Skipping API tests.")

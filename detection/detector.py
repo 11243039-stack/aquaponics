@@ -22,6 +22,7 @@ from db.repos import insert_detection_log
 
 from . import capture
 from . import config as cfg
+from . import door_vision   # 🧪 door-logic shadow (log-only — cfg.DOOR_SHADOW)
 from . import events
 from . import runtime
 from .face_utils import recognize_face
@@ -351,6 +352,8 @@ def yolo_capture_loop():
                             update_sighting(folder, r_name, 'yolo',
                                             confidence=r.get("confidence", 0.0),
                                             in_door=current_frame_in_door)
+                            if tid in in_frame:
+                                door_vision.note_yolo_presence(folder, r_name)
                     for s_name, s_tid in stale_only.items():
                         if s_name not in fed_names:
                             dprint_on_change(
@@ -540,6 +543,7 @@ def face_recognition_loop():
                         update_sighting(folder, name, 'yolo', confidence=result.get("confidence", 0.0),
                                                     in_door=current_frame_in_door)
                         update_occupancy_last_seen(name)
+                        door_vision.note_yolo_read(folder, name, result.get("confidence", 0.0))
                     else:
                         # ❌ Not identified yet → save crop to buffer for retry later
                         buf = track_crop_buffer.setdefault(tid, [])
@@ -565,6 +569,7 @@ def face_recognition_loop():
                                 update_sighting(folder, name2, 'yolo', confidence=result2.get("confidence", 0.0),
                                                     in_door=current_frame_in_door)
                                 update_occupancy_last_seen(name2)
+                                door_vision.note_yolo_read(folder, name2, result2.get("confidence", 0.0))
                                 identified = True
                                 break
 
@@ -785,6 +790,10 @@ def surv_detect_loop(cam_id):
                 for t in list(surv_track_born):
                     if t not in alive:
                         del surv_track_born[t]
+                # 🧪 door shadow: every YOLO run (also 0 boxes) → its own tracker + face reads (never raises)
+                door_vision.submit_surv(cam_id, now, img, raw_boxes)
+            else:  # 🧪 door shadow: motion-skipped → same people in view, keep their tracks (never raises)
+                door_vision.note_still(cam_id, now)
 
             # Always buffer frames that contain people (for best-frame selection)
             if raw_boxes:
@@ -1111,11 +1120,21 @@ def surv_detect_loop(cam_id):
                         if _lac != 'yolo':  # ข้ามคนที่นั่งโต๊ะ
                             candidates.append((_ff, _st['name'], _lat))
                     candidates.sort(key=lambda x: x[2])  # น้อยสุด = ไม่เห็นนานสุด = น่าออกสุด
-                    for _ff, _nm, _ in candidates[:n_bodies]:
-                        _st = st.person_state[_ff]
-                        _st['exit_pending']    = True
-                        _st['exit_started_at'] = now
-                        print(f"🚪 CAM4 proxy: {_nm} → EXIT PENDING ({n_bodies} body detected, cross-ref)")
+                    if acc_cfg.CAM4_EXIT_PROXY:
+                        for _ff, _nm, _ in candidates[:n_bodies]:
+                            _st = st.person_state[_ff]
+                            _st['exit_pending']    = True
+                            _st['exit_started_at'] = now
+                            print(f"🚪 CAM4 proxy: {_nm} → EXIT PENDING ({n_bodies} body detected, cross-ref)")
+                    elif candidates:
+                        # 2026-10-30: 攝影機 4 hangs inside facing the door → disabled (CAM4_EXIT_PROXY=False)
+                        _would = [c[1] for c in candidates[:n_bodies]]
+                        dprint_on_change(
+                            "cam4_proxy_off", tuple(_would),
+                            f"🧪 CAM4 proxy OFF: {n_bodies} unidentified body/bodies at 攝影機 4 — would have set "
+                            f"EXIT PENDING for {_would} (CAM4_EXIT_PROXY=True restores it)",
+                            heartbeat=60,
+                        )
 
             if not name or status == "unknown":
                 # Only fire unknown alert if we actually attempted face recognition

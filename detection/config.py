@@ -67,6 +67,39 @@ MIN_FACE_CROP_WIDTH = {1: 80}  # cam1 (entrance): ignore faces smaller than 80px
 TUNING_LOG              = True
 TUNING_LOG_KEEP_DAYS    = 3     # จำนวนไฟล์ลงวันที่ที่เก็บ (หมุนรายวัน)
 
+# ── Door shadow (2026-10-30) — LOG-ONLY vision for access_control/door_logic.py (detection/door_vision.py) ──
+# Door monitor: 攝影機 2/3 hang on the door leaf, so when the door opens BOTH views swing away from their
+# "door closed" reference at the same time. Shadow reader: its own face reads with a wider crop (the live
+# top-30 % head crop cuts close-up faces in half), head pose and face size, and its own tracker whose ids
+# never repeat. False = none of it runs (no threads, no extra model).
+DOOR_SHADOW              = True
+DOOR_CAMS                = (1, 2)   # logical ids on the door leaf (攝影機 2 looks in, 攝影機 3 looks out)
+DOOR_SAMPLE_HZ           = 4        # door monitor samples per second
+DOOR_NCC_MATCH           = 0.60     # similarity to the closed-door reference ≥ this = "match"
+DOOR_NCC_MISMATCH        = 0.50     # ≤ this (with enough background visible) = "mismatch"
+                                    # (real openings 2026-10-30: 攝影機 3 ≈ 0.0, 攝影機 2 0.33–0.40; lab lights
+                                    #  off: 攝影機 2 0.16, 攝影機 3 0.70–0.91)
+DOOR_MIN_VISIBLE         = 0.25     # fraction of the frame not covered by people needed to judge
+DOOR_OPEN_SAMPLES        = 2        # consecutive samples with every door cam swung away → OPEN
+DOOR_CLOSE_SAMPLES       = 3        # consecutive samples with one view back → CLOSED
+DOOR_RELEARN_SEC         = 30       # one cam off while the other matches + stable view → re-learn its reference
+DOOR_RELEARN_BOTH_SEC    = 60       # both cams off, door shut, views still → re-learn both (lights switched)
+DOOR_STUCK_OPEN_SEC      = 600      # "open" this long with both views stable → references assumed stale
+DOOR_DEBUG_KEEP_DAYS     = 3        # detection/door_debug/ snapshots at each door change
+SHADOW_READ_INTERVAL     = 0.8      # sec between face reads of the same shadow track …
+SHADOW_READ_INTERVAL_KNOWN = 4.0    # … once it was read as the same member twice (unless it walks toward 攝影機 2)
+SHADOW_READ_INTERVAL_NOFACE = 2.0   # … after 5 reads in a row found no face (back of the head)
+SHADOW_MAX_READS_PER_FRAME = 3      # largest boxes first
+SHADOW_MIN_BOX_H         = 0.15     # skip person boxes shorter than this fraction of the frame
+SHADOW_NEAR_FACE_W       = 55       # 攝影機 2 read counts as "near the door": face ≥ N px wide (box height
+                                    #   is no use: 32 % of all 攝影機 2 boxes are ≥ 80 % tall — people across the room)
+                                    #   AND frontal (access_control/config.py SHADOW_CAM2_MAX_*, user rule 2026-10-31)
+SHADOW_COUNT_CAMS        = (1,)     # COUNT lines (people in view + where) for these logical ids: 攝影機 2
+SHADOW_COUNT_STABLE_SEC  = 2.0      # a new number must hold this long before it is written (no YOLO flicker)
+SHADOW_COUNT_HEARTBEAT_SEC = 300    # rewrite the COUNT line every N s while someone is in view
+SHADOW_PRESENCE_EVERY    = 20       # sec between "still in frame" notes per identified 攝影機 1 track
+SHADOW_ORT_THREADS       = 2        # onnxruntime threads for the shadow reader's own face model
+
 # ── Capture file retention ─────────────────────────────────────────
 CAPTURE_CAM2_KEEP_HOURS  = 24   # cam2 frames (saved every ~3s — high volume)
 CAPTURE_DETECT_KEEP_DAYS = 7    # YOLO detection captures

@@ -21,6 +21,11 @@ VOTE_WINDOW_SEC    = 12   # votes older than this are discarded
 # ── Notifications ──────────────────────────────────────────────────
 ENTER_NOTIFY_COOLDOWN = 60  # seconds between Telegram ENTER alerts per person
 MIN_STAY_SEC          = 30  # never allow EXIT within N sec of entering
+# 2026-10-27: at most one ENTER/EXIT Telegram per person per N sec. The first one goes out at once; ENTER/EXITs during
+# the cooldown are held, and when it ends only the final one is sent — and only if it differs from the last message
+# (a 30-s ENTER/EXIT flap no longer sends one message per EXIT). DB rows / system_events.log are unchanged.
+# 0 = off (old behaviour: every EXIT and every non-work-hours ENTER is sent).
+PERSON_NOTIFY_COOLDOWN_SEC = 600
 
 # ── Phase flags (safe rollout, see AGENTS.md §11) ──
 # ZONE_ENFORCE / PENDING_ENTER: NOT IMPLEMENTED — only printed in logs; changing them has NO effect.
@@ -41,3 +46,36 @@ CAM_LABELS = {1: "入口", 2: "室內", 3: "出口", 'yolo': "全景"}
 # True  = sighting ที่ cam1 mark last_door_seen ทันที (แทน polygon)
 # False = กลับไปใช้ polygon ของ zones.json ตามเดิม
 CAM1_SEEN_AS_DOOR = True
+
+# ── CAM4 proxy (2026-10-30) ──
+# Old rule in detector.py: 攝影機 4 (logical 3) sees a body whose face it cannot read → mark the insiders that
+# other cameras have not seen longest as exit_pending. 攝影機 4 now hangs INSIDE facing the door, so it sees
+# guests and people's backs all day → that would push real insiders toward EXIT.
+# False = skip it (a 🧪 line in detailed_log.txt says who it would have marked); True = old behaviour.
+CAM4_EXIT_PROXY = False
+
+# ── Door shadow (2026-10-30) — LOG-ONLY decider access_control/door_logic.py, see AGENTS.md §11 ──
+# Writes detection/door_shadow_log.txt only; never changes person_state, the DB or Telegram.
+SHADOW_LOG_KEEP_DAYS       = 14     # daily files kept (one week of shadow run + margin)
+SHADOW_ENTER_SEQ_SEC       = 15     # ENTER A: 攝影機 3 read, then 攝影機 4 read of the same person within N s
+SHADOW_ORDER_TOLERANCE_SEC = 3      # reads come from different threads → allow this much out-of-order
+SHADOW_EPISODE_GRACE_SEC   = 10     # ENTER B / counting: door episode = open … close + N s
+SHADOW_EPISODE_SUMMARY_SEC = 20     # write the EPISODE line N s after the door closed
+SHADOW_FRONTAL_MAX_YAW     = 35     # ENTER B "frontal": |yaw| and |pitch| (degrees, InsightFace 3D pose)
+SHADOW_FRONTAL_MAX_PITCH   = 35
+SHADOW_FRONTAL_MIN_FACE    = 28     # ENTER B "clear": face width in px (640×480 frames)
+SHADOW_CAM3_MAX_YAW        = 35     # 攝影機 3 counts a read only if the person looks at it (user rule 2026-10-31):
+SHADOW_CAM3_MAX_PITCH      = 35     #   |yaw| and |pitch| ≤ N degrees; side-on passers-by are logged and ignored
+SHADOW_CAM2_MAX_YAW        = 35     # 攝影機 2 starts an exit check only for a close face (SHADOW_NEAR_FACE_W,
+SHADOW_CAM2_MAX_PITCH      = 35     #   detection/config.py) that looks at it (user rule 2026-10-31); anyone else
+                                    #   in its view is only tracked and counted (inside evidence, never an exit)
+SHADOW_SETTLE_SEC          = 1.0    # door shut for N s → 攝影機 2/4 sightings prove "inside" (core principle)
+SHADOW_ENTER_CONFIRM_GROWTH = 1.25  # PENDING ENTER confirmed while the door is open if the 攝影機 4 track grew ×N (walked in)
+SHADOW_PENDING_AFTER_CLOSE_SEC = 20 # … otherwise needs an inside sighting within N s after the door shut, else NOENTER
+SHADOW_PENDING_MAX_SEC     = 120    # … and never waits longer than N s (door propped open)
+SHADOW_EXIT_DOOR_WINDOW_SEC = 15    # EXIT D: 攝影機 2 near-door read at most N s before the door opens
+SHADOW_EXIT_CONFIRM_SEC    = 15     # EXIT D: not seen inside for N s after the door closed
+SHADOW_DOOR_OPEN_MAX_SEC   = 60     # EXIT D: door propped open → stop waiting for "closed" after N s
+SHADOW_TIMEOUT_MIN         = 60     # EXIT T: no read/presence anywhere for N minutes
+SHADOW_NIGHT_CLOSE         = "03:00"  # EXIT N: close everyone still inside once a night
+SHADOW_STATE_LOG_SEC       = 600    # STATE heartbeat line every N s

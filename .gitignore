@@ -8,7 +8,7 @@ venv/
 temp_detection_*.jpg
 detection_log.txt
 detection/camera_calibration.json
-detection/camera_calibration.json.bak
+detection/camera_calibration.json.bak*
 detection/captures/
 detection/captures_archive/
 detection/detailed_log.txt
@@ -24,3 +24,6 @@ package-lock.json
 detection_log_analysis.txt
 detection/tuning_log.txt
 detection/tuning_log.txt.*
+detection/door_shadow_log.txt
+detection/door_shadow_log.txt.*
+detection/door_debug/

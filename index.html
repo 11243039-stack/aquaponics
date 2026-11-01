@@ -357,10 +357,10 @@
                 <div
                     class="flex items-center space-x-2 bg-white/80 px-3 py-2 rounded-full shadow-sm border border-slate-100">
                     <span class="text-sm font-semibold text-slate-700 flex items-center gap-1">
-                        📷 <span id="camera-status-text" class="hidden sm:inline">開啟</span>
+                        📷 <span class="camera-status-text hidden sm:inline">開啟</span>
                     </span>
                     <label class="switch">
-                        <input type="checkbox" checked id="camera-toggle">
+                        <input type="checkbox" checked class="camera-toggle">
                         <span class="slider"></span>
                     </label>
                 </div>
@@ -375,6 +375,11 @@
                     <div id="clock-date" class="text-xs text-slate-500 font-medium"></div>
                     <div id="clock-time" class="text-xl font-bold text-slate-800"></div>
                 </div>
+
+                <a href="/logout" title="登出"
+                    class="text-sm font-semibold text-slate-600 bg-white/80 hover:bg-white px-3 py-2 rounded-xl shadow-sm border border-slate-200 transition whitespace-nowrap">
+                    登出
+                </a>
             </div>
         </div>
     </header>
@@ -393,10 +398,10 @@
                         <span class="text-sm font-semibold text-slate-700 flex items-center gap-2">
                             <span id="camera-badge" class="w-2 h-2 bg-red-500 rounded-full animate-pulse inline-block"></span>
                             攝影機 1
-                            <span id="camera-status-text" class="text-slate-400 font-normal">開啟</span>
+                            <span class="camera-status-text font-normal">開啟</span>
                         </span>
                         <label class="switch">
-                            <input type="checkbox" checked id="camera-toggle">
+                            <input type="checkbox" checked class="camera-toggle">
                             <span class="slider"></span>
                         </label>
                     </div>
@@ -781,27 +786,35 @@
         updateClock();
 
         // --- 攝影機切換 ---
-        const cameraToggle = document.getElementById('camera-toggle');
+        // 頁首和攝影機 1 卡片各有一個開關（以前兩個用同一個 id，卡片上的那個按了沒反應）
+        const cameraToggles = document.querySelectorAll('.camera-toggle');
         const liveFeed = document.getElementById('live-feed');
         const cameraOffMsg = document.getElementById('camera-off-msg');
         const cameraBadge = document.getElementById('camera-badge');
-        const cameraStatusText = document.getElementById('camera-status-text');
+        const cameraStatusTexts = document.querySelectorAll('.camera-status-text');
 
-        cameraToggle.addEventListener('change', () => {
-            if (cameraToggle.checked) {
+        function setCameraOn(on) {
+            cameraToggles.forEach(t => { t.checked = on; });
+            cameraStatusTexts.forEach(s => {
+                s.innerText = on ? '開啟' : '關閉';
+                s.classList.toggle('text-slate-400', !on);
+            });
+            if (on) {
+                // 重新連線（加時間戳避免沿用舊連線）
+                liveFeed.src = '/video_feed?t=' + Date.now();
                 liveFeed.classList.remove('hidden');
                 cameraOffMsg.classList.add('hidden');
                 cameraBadge.classList.add('animate-pulse');
-                cameraStatusText.innerText = '開啟';
-                cameraStatusText.classList.remove('text-slate-400');
             } else {
+                // 只隱藏的話 MJPEG 串流還在背景下載 → 拿掉 src 才會斷線
+                liveFeed.removeAttribute('src');
                 liveFeed.classList.add('hidden');
                 cameraOffMsg.classList.remove('hidden');
                 cameraBadge.classList.remove('animate-pulse');
-                cameraStatusText.innerText = '關閉';
-                cameraStatusText.classList.add('text-slate-400');
             }
-        });
+        }
+
+        cameraToggles.forEach(t => t.addEventListener('change', () => setCameraOn(t.checked)));
 
         // --- 最新偵測成員 ---
         const STATUS_STYLE = {
@@ -1319,7 +1332,8 @@
 
         function openSurvModal(camId) {
             if (!survOnline[camId]) return;
-            document.getElementById('surv-modal-title').innerText = `📡 監控攝影機 ${camId}`;
+            // camId 是程式內編號（1–3），畫面上的名稱是 攝影機 2–4
+            document.getElementById('surv-modal-title').innerText = `📡 攝影機 ${camId + 1}`;
             document.getElementById('surv-modal-feed').src = `/video_feed/${camId}`;
             document.getElementById('surv-modal').classList.remove('hidden');
         }

@@ -328,7 +328,11 @@
                                 maxRotation: 0,
                                 callback(val, i) {
                                     const d = new Date(this.getLabelForValue(val));
-                                    return isNaN(d) ? '' : d.toLocaleTimeString('zh-TW', { hour: '2-digit', minute: '2-digit' });
+                                    if (isNaN(d)) return '';
+                                    // 7 天範圍只顯示時間會看不出是哪一天
+                                    return currentRange > 24
+                                        ? d.toLocaleDateString('zh-TW', { month: '2-digit', day: '2-digit' })
+                                        : d.toLocaleTimeString('zh-TW', { hour: '2-digit', minute: '2-digit' });
                                 }
                             },
                             grid: { color: 'rgba(148,163,184,0.15)' },

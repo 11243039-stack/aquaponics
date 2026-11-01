@@ -33,10 +33,33 @@ Three numbering schemes exist. Web labels are offset by one from logical IDs:
 
 - Runtime truth = `detection/camera_calibration.json` (USB device-path → role) via `get_calibrated_indices()`. Physical indices change on USB replug; roles follow device paths.
 - **Never guess a camera index** (fixed 2026-09-26): when the calibration file exists, a role whose device path is not currently found resolves to `None` → that camera stays OFFLINE with a warning. The old name-based fallback (which had `Logitech→cam2` while the real box is `Logitech→yolo`, so `yolo` and `cam2` could both land on index 0) now runs ONLY when `camera_calibration.json` is missing (fresh install), maps `Logitech→yolo` + A4tech sorted → `cam1/cam2/cam3`, then auto-saves. Every `cv2.VideoCapture(...)` in `capture.py`/`detector.py` is guarded against `None` and retries every 15–30 loops, so a replugged camera comes back on its own.
-- Measured live indices (MSMF, 2026-09-26): `yolo=0 (Logitech C270), cam1=2, cam2=3, cam3=1`. Re-check: `python -X utf8 -c "import detection.capture as c; print(c.YOLO_CAM_IDX, c.SURV_CAM_IDX)"`.
+- Measured live indices (MSMF, 2026-10-30, all 4 plugged): `yolo=0, cam1=3, cam2=1, cam3=2` (2026-09-26 values were `0 {1:2, 2:3, 3:1}` — A4tech indices shift on replug/reboot, roles come from device paths). Re-check: `python -X utf8 -c "import detection.capture as c; print(c.YOLO_CAM_IDX, c.SURV_CAM_IDX)"`.
+- **Physical layout since ≈2026-10-15** (user; checked against captures 2026-10-27/30). The `CAM_LABELS` roles in the table above are the OLD layout and are wrong now.
+  - 攝影機 2 (logical 1) and 攝影機 3 (logical 2) are clipped to the door LEAF at its narrow glass window, about 1.5 m high.
+  - 攝影機 2 looks INTO the lab and sees the faces of people walking out. 攝影機 3 looks OUT through the glass at the corridor and sees the faces of people arriving; glass reflections cause the blue streaks.
+  - The door opens inward. In a photo taken from inside it swings to the RIGHT (toward the cabinet). Both door cameras turn with it, so while the door is open neither sees the doorway.
+  - 攝影機 4 (logical 3) is inside, about 2.5–3 m in front of the door, and faces it, on the door axis or slightly left in that photo (never on the swing side). It sees entrants frontally and leavers from behind. It is connected since 2026-10-30.
+  - 攝影機 1 (yolo) is the desk overview.
+  - Intended roles: 攝影機 3 = first read outside; 攝影機 4 = confirm + count (both directions); 攝影機 2 = faces of people leaving; 攝影機 1 = still inside. Implemented log-only as the door shadow (§11).
 - `CAMERA_MAPPING.md` and `camera_device_map.py` printout are STALE — do not trust. Use `python camera_setup.py` (STEP 2) to visually verify which physical camera is on which tile (stop `app.py` first — it holds the cameras). Since 2026-10-01 `camera_setup.py` reads its mapping from `camera_calibration.json` by default (`YOLO_IDX/SURV_IDX_MAP = None`); explicit indices are only for remapping. STEP 2 previews with MSMF (what app.py opens; indices still come from DirectShow enumeration, so a wrong room in STEP 2 = MSMF/DSHOW order mismatch). Save is offered only if all 4 previews were shown; it refuses incomplete or duplicate mappings, shows old→new device ids (vid/pid + instance, name, index), requires typing `SAVE`, writes `camera_calibration.json.bak` first, writes exactly the confirmed paths and restores the backup if the read-back differs. (Before this fix it had hard-coded `{1:1,2:2,3:3}` and a `y` would overwrite the real mapping.)
 - Runtime backend is `cv2.CAP_MSMF`. Index enumeration (camera_utils/pygrabber) and most setup/test scripts use DirectShow (`CAP_DSHOW`) — indices can differ between backends. Exception: `camera_setup.py` STEP 2 previews with MSMF (what app.py opens).
-- Current calibration file maps `yolo`=Logitech (`...1bea6145`), `cam1`=A4tech `...26daa0e0`, `cam2`=A4tech `...19364c92`, `cam3`=A4tech `...2e385a7b`.
+- **Resolution test, 2026-10-27, MSMF, with app.py stopped.** All capture code still requests 640×480. Faces measured that day were a median 29–34 px against the recognizer's 112×112 input.
+  - **640×480 is a centre crop.** It shows only part of each sensor, so higher modes show more of the scene and make objects bigger. Magnification was measured with ORB feature matches.
+  - **攝影機 1 (C270).** 1280×720 and 1280×960 both give ×1.74. 1280×960 has the full field of view, wider than 640×480 in both directions.
+  - **攝影機 2/3 (A4tech).** 1280×720 gives ×1.50 and 1920×1080 gives ×2.25. Asking for 1280×960 returns 1280×800 (×1.68). At 1920×1080, the 640×480 view covers x 238–1677 with full height.
+  - **Frame rate and load.** Every mode ran at 30 fps with 0 read failures. Running all three at once at app rates (C270 1280×960 @10, A4techs 1080p @5) gave 0 failures and 0.46 CPU cores for capture.
+  - **Per-frame cost.** YOLOv8n (~35–42 ms) and InsightFace on a head crop (~25 ms) cost about the same at every resolution. JPEG q50 encode is 0.8 ms at 640×480 and 5 ms at 1080p, but frames grow from 13–33 KB to 127–142 KB, so web streams should be downscaled.
+  - **What a switch needs.** Scale or move the motion gate (`MOTION_PIXEL_THRESHOLD` counts pixels), re-check pixel thresholds (`MIN_FACE_CROP_WIDTH`, `CAM_PROFILE.min_size`), and recalibrate or transform `zones.json`, because the field of view changes.
+  - 攝影機 3 shows strong blue light streaks (reflections) and is dark at night (mean brightness 55/255).
+  - Scripts: `cam_res_test.py` and `res_analyze.py`, kept in the session scratchpad and not committed.
+- **A4tech IDs can swap on a reboot with NO cable moved (found 2026-10-27).** Every A4tech (VID 09DA / PID 2695) reports the same serial `SN0001`.
+  - Windows gives the serial-based ID (interface `6&26daa0e0`, parent `USB\VID_09DA&PID_2695\SN0001`) to whichever A4tech it enumerates first. The others get port-based IDs (root port 2 → `6&a197f95`, external hub port 4 → `7&1fabf1a1`).
+  - So "device path = USB port" only holds for the port-based ones.
+  - On 2026-10-27 the reboot moved `26daa0e0` from the hub (entrance) camera to the root-port-2 camera. Result: 攝影機 2 silently showed the 攝影機 3 camera, and 攝影機 3 went offline.
+  - **Check the physical port:** `Get-PnpDeviceProperty -InstanceId <parent> -KeyName DEVPKEY_Device_LocationPaths`.
+  - **Permanent fix (needs admin, not applied yet):** set `HKLM\SYSTEM\CurrentControlSet\Control\usbflags\IgnoreHWSerNum09DA2695` = binary `01`, then replug or reboot. After that every A4tech gets a port-based ID, and the calibration must use them (`cam2` = `6&a197f95`).
+  - Until it is applied: after every reboot, compare the web tiles with the expected views before trusting ENTER/EXIT.
+- Calibration since 2026-10-27 11:33 (backup `camera_calibration.json.bak-20261027_113347`): `yolo`=Logitech `6&1bea6145`, `cam1`=hub camera `7&1fabf1a1`, `cam2`=root-port-2 camera `6&26daa0e0` (serial ID, see above), `cam3`=`7&2e385a7b` (not present; 攝影機 4 not plugged in). **Updated 2026-10-30** (backup `camera_calibration.json.bak-<ts>`): 攝影機 4 reconnected and is a NEW device instance — `cam3`=`6&6abc77d&1` (A4tech, index 2, verified live = exit/door view). All 4 roles resolve; app.py picked it up without a restart (surv loop re-reads calibration every 30 idle loops / ~15 s).
 
 ## 4. Detection pipeline
 1. `capture.surv_capture_loop` / `yolo_capture_loop` grab frames at 5fps (surv) / 10fps (yolo), store JPEG bytes + `latest_raw_frames`.
@@ -52,7 +75,9 @@ Three numbering schemes exist. Web labels are offset by one from logical IDs:
 - ENTER (when `inside==False`): `cam1_solo (conf≥0.55)` OR `cam2_solo (≥0.55)` OR `yolo_solo (≥0.55)` OR `cam1+cam2 cross` (no conf test) within `ENTRY_WINDOW_SEC=12s`. Single camera can trigger ENTER. No sequence required.
 - EXIT (when `inside==True`): since 2026-09-26 `EXIT_NEW_LOGIC=True` — door-zone/exit-zone paths (`last_door_seen`/`last_exit_zone_seen` + disappearance, with yolo-desk veto + `MIN_STAY_SEC=30` guard) run FIRST; the old absence path (`PRESENCE 30s` → `exit_pending` → `EXIT_CONFIRM 15s` → `EXIT_MAX_WAIT 30s` timeout) still runs as fallback in the same tick. Details in §11 Phase 2 hotfixes.
 - `cam3` variable (`EXIT_WINDOW_SEC=8s`) is computed but not used in the decision beyond `cam3_still_sees` veto in new-logic paths.
-- `detector.py:873+` CAM4 proxy: unidentified body on logical cam3 sets `exit_pending` on longest-unseen insiders (cross-ref, no face needed). This is the only "last-camera = exit" behavior and lives outside the state machine.
+- `detector.py` (`if cam_id == 3 and not identified_any`) CAM4 proxy: unidentified body on logical cam3 sets `exit_pending` on longest-unseen insiders (cross-ref, no face needed). This is the only "last-camera = exit" behavior and lives outside the state machine.
+  - **Disabled since 2026-10-30** (`CAM4_EXIT_PROXY = False`, `access_control/config.py`). 攝影機 4 now hangs inside facing the door, so it sees guests and people's backs all day; the evening it was plugged in, insiders got `pending=True` 27 times.
+  - When disabled, `🧪 CAM4 proxy OFF … would have set EXIT PENDING for [...]` goes to `detailed_log.txt`. `True` restores the old behaviour.
 - Actual thresholds (verified 2026-10-01): every solo ENTER rule needs conf ≥ `CAM2_SOLO_CONFIDENCE = 0.55` (not 0.65); cross has no conf test; `cam1_solo` is blocked for 12 s after ANY unidentified track at cam1 (including the entrant's own not-yet-recognized frames). Door-path EXIT fires at `max(door+15, last cam2/3/yolo+30, enter+30)` → typically ~30 s, not 45 s. `EXIT_MAX_WAIT` branch is practically unreachable.
 - Occupancy: `record_entry`/`record_exit` maintain `room_occupants`; `_cleanup_stale_occupants` (300s, skips `last==yolo`) is a safety net.
 
@@ -67,10 +92,24 @@ Three numbering schemes exist. Web labels are offset by one from logical IDs:
 
 ## 8. Key tuning knobs
 - `access_control/config.py`: `ENTRY_WINDOW 12`, `CAM2_SOLO_CONFIDENCE 0.55` (all solo rules), `PRESENCE 30`, `EXIT_CONFIRM 15`, `EXIT_MAX_WAIT 30`, `MIN_STAY 30`, `STALE 300`, `VOTE_REQUIRED 1 / WINDOW 12`.
+- `PERSON_NOTIFY_COOLDOWN_SEC 600` (`access_control/config.py`, live since 2026-10-27 21:29) affects only Telegram ENTER/EXIT messages, never the decision.
+  - **How it behaves.** At most one message per person per 10 minutes; the first goes out at once. ENTER/EXITs during the cooldown are held. When the cooldown ends, only the final one is sent, and only if it differs from the last message sent; it keeps its original time and says how many events were merged.
+  - **What it replaces.** While it is on, the old 60-s ENTER debounce is bypassed, because that debounce dropped ENTERs and the final state could then never be sent.
+  - **Logging.** DB rows and the `🚪` lines in `system_events.log` are unchanged. Held and flushed messages log `🔕/🔔 NOTIFY`.
+  - **Testing.** Replaying 2026-10-27 sent 8 messages instead of 17. With the value set to 0, the result is identical to the old code: 644 replayed events gave the same messages and DB calls.
+  - **Rollback:** set it to 0.
 - `detection/config.py`: `MIN_CONFIDENCE 0.70`, `SURV_DETECT_INTERVAL 0.5s`, `SURV_FACE_INTERVALS 1s`, `TRACK_CLEANUP 5s`, `UNKNOWN_DEFER 8s`.
 
 ## 9. Run / test
 - `python app.py` (needs `.env`: `TELEGRAM_TOKEN`, `CHAT_ID`, `SECRET_KEY`; MySQL up; `database_setup.sql` applied).
+  - Caveat: `database_setup.sql` and most of `test_db.py` still describe a `sensordata` table that does not exist. The real tank tables are `tank1–3` (`id, Timestamp, DO_mgl, Temperature_C, pH`; filled by Node-RED; no index on `Timestamp`).
+- `requirements.txt` (repo root since 2026-10-27; the old `detection/requirements.txt` had `ultrasonics` and unused deepface/tf-keras). It is pinned to the versions running on the lab PC; `pip install --dry-run --no-index -r requirements.txt` passes there.
+- Small fixes 2026-10-27 (no flag; no ENTER/EXIT change):
+  - **Removed routes.** `/api/sensor-data` and `/api/sensor-history/<hours>` read the missing `sensordata` table. `/api/detection-stats`, `/api/occupancy`, `/api/room/events`, `/api/detection-history` and `/api/send-trend-alert` were called by no page.
+  - **Tank queries.** The latest-value query orders by `id` (≈0.2 ms instead of ≈140 ms). `id` and `Timestamp` rise together; checked, 0 rows out of order.
+  - **Tank charts.** `/api/sensor-history/tank/<id>/<hours>` returns at most 720 points: the min and max of each time slice, so short out-of-range spikes stay visible. Zeros are excluded. `hours` is clamped to 1–744. The query still scans the whole table (~130–220 ms) because `Timestamp` has no index; adding one is a DB change that needs approval.
+  - **index.html.** Added a 登出 button. The two 攝影機 1 switches had the same id, so the one on the card did nothing; they now stay in sync and drop the MJPEG `src` when off, which really closes the stream. The enlarge-modal title now shows the web name (`攝影機 ${camId + 1}`).
+  - **tank.html.** The 7-day chart shows dates on its axis.
 - `python check_cameras.py` — list working indices. `python camera_setup.py` — visual STEP1 discover / STEP2 verify role mapping.
 - Camera-logic smoke check (no app/DB needed, `-X utf8` because startup prints emoji): `python -X utf8 -c "import detection.capture as c; print(c.YOLO_CAM_IDX, c.SURV_CAM_IDX)"` → must print `0 {1: 2, 2: 3, 3: 1}`; `python -m py_compile detection/camera_utils.py detection/capture.py detection/detector.py`.
 - `python test_db.py`, `python test_cameras.py`, `python test_face_recog.py`, `python test_face_capture.py`, `python test_telegram_all.py`.
@@ -83,6 +122,20 @@ Three numbering schemes exist. Web labels are offset by one from logical IDs:
 - Errors: loop/DB/Telegram/face-rec errors are printed AND written to `system_events.log` via `log_error(key, msg, interval=60)` (`detection/log_utils.py`, max one line per key per interval, suppressed count appended). Before 2026-10-01 they were `print`-only, so "no errors in the log files" proved nothing. Telegram exception text is token-redacted (`notifications._redact`). Every EXIT path (incl. stale cleanup, timeout, startup restore, and each insider on `/api/room/reset`) now writes `🚪 EXIT  | name | reason` to `system_events.log` — and a normal restart logs `EXIT | startup` for every open session, so an ENTER→ENTER pair without EXIT after this change means a restart where the `room_occupants_log` row was missing (DB outage at ENTER/startup, or the notify thread died before `log_room_event`). `room_events.cam_id`: ENTER = triggering camera, EXIT = last camera that saw the person (stale cleanup included), `/api/room/reset` and startup restore = 0 (same value as yolo).
 - `dprint` ALWAYS writes to `detailed_log.txt` (`VERBOSE` only controls stderr) — it is NOT "debug-gated".
 - Log noise rule: repetitive lines MUST go through `dprint_on_change(key, state, msg, heartbeat=…)` (`detection/log_utils.py`) so they write only on state change (+ optional heartbeat). 2026-09-29 the file had reached 561 MB / 3.5M lines (75% per-tick `STATE`, 18% `PHASE0` "same as old") and opened painfully slowly.
+
+- **Door shadow (2026-10-30, log-only, §11 "Door shadow").**
+  - Log: `detection/door_shadow_log.txt` (daily, kept 14 days). Line format: `time | KIND | who | detail`. KIND is one of:
+    - decisions: ENTER, CORRECT, EXIT, PENDING, NOENTER, CAND, CANCEL
+    - inputs: READ, TRACK, DOOR
+    - summaries and reference events: EPISODE, DOORREF, DOORSCORE, COUNT (people in 攝影機 2 view, 2026-10-31)
+    - housekeeping: HINT, STATE, INFO, ERROR
+  - Snapshots of every door open/close/reference event go to `detection/door_debug/` (kept 3 days). Check them by eye after moving any door camera.
+  - Report: `python -X utf8 door_shadow_report.py [--date YYYY-MM-DD] [--truth door_truth.csv --alias jiabao=std002]` reads only log files and is safe while app.py runs. It prints door stats, shadow vs live decisions, reads per camera, door episodes and a per-person timeline.
+  - With `--truth` (the team's record, lines `2026-10-31 09:15:20,std002,in`) it prints accuracy = matched / (real events + extra decisions). The enforce target is ≥ 95 %.
+  - Tests: `python -X utf8 test_door_shadow.py [--reader] [--smoke]` (2026-11-01: 106 checks without flags, 112 with `--reader --smoke` while the reader part skips itself). Covers decision rules with fake time, the door monitor on synthetic frames, the tracker, the 攝影機 2/3 frontal rules and COUNT through a stub reader, and monitor → door_logic forwarding.
+    - `--reader` adds the real face model on the 2026-10-30 captures; it skips itself once those files are deleted (24 h).
+    - `--smoke` runs the real `door_vision.start()` threads with fed frames.
+    - The tests remove the log handler, so they write nothing to `door_shadow_log.txt`. The smoke test points `DEBUG_DIR` at a temp folder.
 
 ## 10. Rules for next dev
 - Always resolve "which camera" to (web label, logical id, physical index) explicitly — never use a bare number.
@@ -121,6 +174,118 @@ Three numbering schemes exist. Web labels are offset by one from logical IDs:
 - **Not in Group B yet (need team decisions):** door-path EXIT rule (item 2 — needs door layout / which camera sees faces on the way out), desk timeout (item 3 — how many minutes unseen = left), vote fix (vote is disabled anyway: `SURV_VOTE_CAMS=set()`), cam3 exit-zone flag (`_feed_surv_sighting` cam3 branch still passes no `in_exit_zone`).
 - **Enable order** (one at a time, after the cameras are re-wired and verified with `camera_setup.py` STEP 2, ≥ 2–3 days of `🧪` lines each): B2 → B3 → B1 together with the door-path EXIT fix (item 2) → B4. **B1 must not be enforced before item 2 is fixed** — fewer (correct) sightings make the current 30-s door rule EXIT real people more often. **B4 after B1** — while identities still transfer, removing the self-block would only make the false ENTERs happen sooner. Judge B1 by: count of `🧪 B1 … inherits` lines with a long "id last seen" gap (= real transfers) vs short gaps (same person re-detected).
 - Follow-ups 2026-10-11: `_face_dir` again accepts legacy names whose only difference is Windows' trailing dot/space stripping (e.g. old row `John_Jr.` → folder `John_Jr`; refusing it made such people un-listable and un-deletable while still recognized) — new names can't produce this; Windows device names (NUL/CON/COM1…) refused (`face_utils.is_reserved_name`, add_personnel appends `_person`); `face_recognition_loop` body wrapped in try/except + `log_error` (an exception used to kill the 攝影機 1 face thread for good).
+
+**Door shadow (2026-10-30) — LOG-ONLY, first version ran 2026-10-30 21:43; the revised version below (22:10 review) is live since 2026-10-31 15:15 (app.py restart); replaces the planned "item 2 door-path EXIT fix" and is the user's agreed design.** It never touches `person_state`, `room_occupants`, the DB or Telegram. The live system still uses the old rules (§5).
+
+Flags: `DOOR_SHADOW = True` (`detection/config.py`, False = no shadow threads, no extra model). `CAM4_EXIT_PROXY = False` is the only live change (§5).
+
+Files:
+- `detection/door_vision.py`: door monitor, shadow face reader, tracker, threads.
+- `access_control/door_logic.py`: the decider, pure logic, unit-tested.
+- Hooks in `detector.py`, each one line and never raising:
+  - `submit_surv` after every surv YOLO run
+  - `note_yolo_read` on fresh 攝影機 1 recognitions
+  - `note_yolo_presence` for 攝影機 1 tracks in the current frame
+  - `note_still` on every motion-skipped surv cycle (2026-10-31). It is only queued; the reader thread refreshes the tracks seen in the last YOLO run. Without it a person standing still expired after 10 s and came back under a new id at the 30-s forced run.
+- `app.init_system` calls `door_vision.start()`.
+
+**1. Door monitor.**
+- How it works: 攝影機 2 and 3 are on the door leaf, so an opening door swings both views away from their closed-door reference at the same time.
+- Score: NCC on an 80×60 blurred grey image with person boxes masked; ≥ 0.60 = match, ≤ 0.50 = mismatch.
+- **OPEN** needs every door camera swung away for 2 samples (4 Hz): all of them mismatch, or covered by a person (occluded), with at least one clear mismatch.
+- **CLOSED** after 3 samples with one view back (match).
+- **Why both cameras must agree (revised 22:10):** at 22:08 the lab lights were switched off. 攝影機 2 dropped to 0.16, but 攝影機 3 only to 0.70 (its glass reflections vanished). The first rule ("some mismatch, none match") took that for a 4-minute opening and made a false EXIT D.
+- **Checked on that evening's real snapshots:**
+
+  | Event | 攝影機 2 | 攝影機 3 |
+  |---|---|---|
+  | Real opening | 0.38 | 0.08 |
+  | Real opening | 0.32 | −0.03 |
+  | Lights off | 0.16 | 0.69 |
+
+  The new rule opens for both real openings and not for the lights.
+- References:
+  - **Learned automatically** once a view has been still and empty for 3 s.
+  - **Follow slow light changes** from background pixels only.
+  - **Re-learned when one view changed alone** for 30 s while the other matched (lights switched).
+  - **Both re-learned when both views changed** but the door counts as shut, for 60 s with still views (lights switched; 攝影機 3 sits "between").
+  - **Re-learned when "open" lasts 10 min** with still views (stale). Since 2026-10-31 this `stuck` event also closes the door in door_logic (`door_vision._forward`). Before that only the monitor switched to "shut": door_logic kept the door open from 10-30 22:57 to 10-31 06:37 (a corridor light change under the old OPEN rule). During that time no new door episode, and so no EXIT D, was possible, and any frontal 攝影機 4 track counted as "new at the opening".
+- Every change saves a snapshot to `detection/door_debug/`.
+- Thresholds are first guesses; **calibrate with real door openings** (DOOR/DOORSCORE lines + snapshots).
+
+**2. Shadow face reader.**
+- **Crop:** wider than the live one — the top of the person box down to min(box height, 1.2 × box width).
+- **Frame:** the current frame with its own boxes.
+- **Own model:** its own InsightFace instance (detection + 3D landmarks for pose + recognition, 2 ORT threads, ≈ 0.5 GB RAM, ≈ 250 ms per read). Recognition only runs for faces big and sharp enough to be accepted.
+- **Own tracker:** ids never repeat. Reads every 0.8 s; every 4 s for a track already read twice as the same member, unless it walks toward 攝影機 2; every 2 s after 5 no-face reads.
+- **Acceptance:** the live rule, unchanged (`CAM_PROFILE` thresholds + margin).
+- **Offline result (2026-10-30 攝影機 2/3 captures, 52 person boxes):**
+
+  | Crop | Face found | Accepted |
+  |---|---|---|
+  | live top-30 % | 3 | 0 |
+  | shadow (wider) | 36 | 18, all the right person |
+
+**3. Rules (`access_control/config.py` SHADOW_*; revised 2026-10-30 22:10 after a full review).**
+- **Core principle: the closed door separates inside from outside.**
+  - Once the door has been shut for 1 s (`SHADOW_SETTLE_SEC`), 攝影機 2 and 4 can only see people inside. 攝影機 1 (desk) is always inside.
+  - While the door is open, 攝影機 4 can see someone standing outside through the doorway, and the door-leaf cameras are turned away. So sightings during an opening prove nothing on their own.
+  - This needs no knowledge of exactly where 攝影機 4 hangs.
+- **ENTER A:** 攝影機 3 read, then 攝影機 4 read of the same member within 15 s (3 s order tolerance).
+- **攝影機 3 counts frontal faces only** (user rule 2026-10-31; `SHADOW_CAM3_MAX_YAW/PITCH = 35`). A side-on or pose-less 攝影機 3 read is logged as `READ … | side — ignored` and used for nothing: no rule A, no track identity, not "outside at door" in EPISODE. The live system has no pose check (a lone 攝影機 3 match can still ENTER live as `cam2 solo`).
+- **ENTER B:** a 攝影機 4 read that meets all of:
+  - frontal (|yaw|, |pitch| ≤ 35°) and clear (face ≥ 28 px)
+  - during an opening (open, or ≤ 10 s after it shut)
+  - by a 攝影機 4 track that started at that opening; someone already standing in view does not count
+- **Door shut at the read → ENTER at once. Door still open → PENDING.** A pending ENTER is confirmed by:
+  - the same 攝影機 4 track growing ×1.25 (walked in), or
+  - any inside sighting of X after the door shut: a 攝影機 2/4 read, an identified 攝影機 2/4 track, or a 攝影機 1 read or presence.
+  - No sign within 20 s after it shut (120 s max) → **NOENTER**: talked at the open door, or looked in and left.
+- **CORRECT:** a 攝影機 1 read of someone outside → inside, silently.
+  - **Also a 攝影機 2 read with the door shut** (user OK 2026-10-31). 攝影機 2 hangs on the inside of the door leaf, so with the door shut for ≥ 1 s it sees only the room; it also turns away from the doorway when the door opens.
+  - Why: on 10-31 16:52, after a restart, the shadow missed the user's real exit. 攝影機 2 had a perfect near read (frontal, 79/172 px), but the shadow had never learned they were inside. Replayed with this rule: CORRECT, then EXIT D 15 s after the door shut.
+  - A single near read both corrects and starts the exit check.
+  - That 攝影機 2 track's own later sightings do not count as "evidence". So if the match was wrong, EXIT T after 60 min is silent. A read by another track or another camera counts.
+  - It is still never an ENTER, so it never notifies.
+  - **Frontal faces only** (2026-11-01, user asked; same `SHADOW_CAM2_MAX_YAW/PITCH = 35`). A side-on or pose-less 攝影機 2 read of someone outside is logged once per track as `HINT … side-on read … no CORRECT`. Someone already inside still gets it as evidence.
+    - Why: two of the 11-01 CORRECTs came from side-on reads (12:12:58 yaw +50; 12:43:28 yaw −56, 51 px, 0.63).
+    - Replay of 11-01: both CORRECTs come from the next frontal read instead, 1 s and 10 s later. No ENTER or EXIT changed.
+- **No ENTER from:** 攝影機 3 alone (corridor passers-by), 攝影機 2 alone, or 攝影機 4 outside an opening.
+- **EXIT D:**
+  1. A 攝影機 2 read "near the door": face ≥ 55 px AND frontal (|yaw|, |pitch| ≤ 35°, `SHADOW_CAM2_MAX_*`; user rule 2026-10-31). Box height is NOT used, because 32 % of all 攝影機 2 boxes are ≥ 80 % tall. A close side-on read is logged `close-but-side (no exit check)`.
+     - Anyone else in 攝影機 2 view is only tracked and counted. Their reads are still inside evidence (they cancel an EXIT D and keep EXIT T away), but they never start an exit.
+     - Data at the time: 7 near reads, 2 side-on (41°, 43°), neither an exit. The real exit 10-30 22:00 was frontal (−17°, +13°), so its EXIT D is unchanged.
+  2. The door opens within 15 s (a read up to 3 s after opening also counts).
+  3. No inside sighting for 15 s after the door shut (60 s cap if it is propped open).
+  - **Only sightings after it shut cancel** (攝影機 1 also counts while it is open). Someone who turns round in the doorway is still counted as gone.
+- **EXIT T:** 60 min with no inside sighting. 攝影機 3 sightings do not count, because they are outside. Silent if the only evidence was one 攝影機 1 read (possible wrong match).
+- **EXIT N:** 03:00 each night, silent.
+- Every ENTER/EXIT/CORRECT line ends with `notify yes/no`.
+- **Replay of the real 2026-10-30 22:00 exit and 22:03 entry:**
+  - Shadow: EXIT D at 22:00:38; PENDING B at 22:03:24, confirmed ENTER at 22:03:30.
+  - Live system for the same events: ENTER 22:00:25 + EXIT 22:00:55 (wrong) and nothing at 22:03.
+- **Known gaps (log data will show how often):**
+  - Someone leaving through a door that is already held open has no near-door read, so no EXIT D. They are caught by T or N. EPISODE shows "攝影機4 out: n (EXIT decided m)".
+  - A tracker that passes one person's identity to another can delay an EXIT (it makes the person look still inside). It never causes a false one.
+  - After a restart nobody is inside until A/B/CORRECT (攝影機 1 read, or 攝影機 2 read with the door shut).
+  - A wrong CORRECT (misidentified face) makes X "inside". X's real arrival later then gives no ENTER; it shows as `HINT … 攝影機3 (outside) read while inside`. Same risk as before with 攝影機 1. Count these HINTs before enforcing.
+  - Unchecked: 攝影機 4 faces the door, which has a narrow glass window at ≈ 1.5 m. With the door shut it might read a face outside through the glass, and that would count as inside evidence. Look for 攝影機4 READ lines with the door shut and nobody inside.
+- **EPISODE line** after each door opening: who was outside at the door (攝影機 3), who was near the door inside (攝影機 2), and how many tracks 攝影機 4 saw going in, out or neither — member / unknown face / no face. This is the groundwork for the "person" (companion) feature; the rules agreed for that are in memory and not built yet.
+- **Why the 30-s flapping can't happen here:** 攝影機 2 far reads (someone sitting in its view) never ENTER or EXIT anyone.
+- **COUNT lines (2026-10-31, log-only, no rule reads them).** For each camera in `SHADOW_COUNT_CAMS` (detection/config.py, now `(1,)` = 攝影機 2) the log says how many people are in view and where.
+  - Example: `COUNT | 攝影機2 | 2 people in view (was 1) | t12 std002 centre h0.85 face 60px · t13 ? left h0.40 no face yet`. left/centre/right are as the camera sees it.
+  - A line is written when the number has held 2 s (`SHADOW_COUNT_STABLE_SEC`), and every 300 s while someone is in view. The STATE line shows `in view: 攝影機2 N`.
+  - The number is the tracks alive, so one missed YOLO detection does not drop a person. Someone who walks out drops off about 10 s later (expiry), sooner if YOLO misses them 3 runs in a row.
+  - It counts per camera only. A room total needs merging cameras, because one person can be in two views. Not built.
+
+**4. Enable plan.**
+1. Calibrate the door monitor with real openings. Verify that the `door_debug` snapshots show the closed-door views.
+2. The team records real entries/exits for 3–7 days.
+3. `door_shadow_report.py --truth` must show ≥ 95 %.
+4. Only then build the enforce switch: one flag that makes door_logic the decider and the old rules log-only.
+5. B1 is not needed for the shadow, because it has its own tracker.
+
+**Live-pipeline finding (not fixed yet; needs its own flag + log-only):** `_crop_face_from_box` keeps only the top 30 % of the person box. For anyone close to a camera (box cut by the frame bottom) that is the forehead only, so live reads at 攝影機 2/3/4 mostly return "no face". The crop is also cut from the best-buffered frame using the current boxes, which may not line up. The shadow READ counts per camera vs live `RESULT` counts in `tuning_log.txt` will show the size of the gain.
 
 ### Phase 0 — Safety net (no behavior change) ✅ DONE 2026-09-23
 - Add flags in `access_control/config.py`: `ZONE_ENFORCE=False`, `EXIT_NEW_LOGIC=False`, `PENDING_ENTER=False`.

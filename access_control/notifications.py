@@ -6,7 +6,8 @@ from datetime import datetime
 
 from db.repos import log_room_event
 from detection.config import ACTIVE_START, ACTIVE_END, CHAT_ID, TELEGRAM_TOKEN
-from detection.log_utils import log_error
+from detection.log_utils import elog, log_error
+from . import config as cfg
 from .config import CAM_LABELS, ENTER_NOTIFY_COOLDOWN
 from .rules import access_rules_cache
 
@@ -16,6 +17,11 @@ max_telegram_threads = 3
 
 _last_enter_notify = {}
 _enter_notify_lock = threading.Lock()
+
+# 每人進出 Telegram 冷卻（cfg.PERSON_NOTIFY_COOLDOWN_SEC）
+# face_folder → {'sent_at', 'sent_kind', 'held': (kind, msg, name) | None, 'held_count', 'timer'}
+_person_notify = {}
+_person_notify_lock = threading.Lock()
 
 
 def _redact(text):
@@ -82,6 +88,64 @@ def send_telegram_notification(message, image_path=None):
     thread.start()
 
 
+def _person_event(face_folder, name, kind, msg):
+    """ENTER/EXIT 的 Telegram 出口（每人冷卻）。
+
+    kind = 'ENTER' / 'EXIT'；msg = 要送的文字，None = 這次本來就不送（例如上班時間的 ENTER），
+    但它仍是此人的最新狀態 —— 冷卻結束時要用最新狀態判斷要不要補送。
+    冷卻外：照舊立即送。冷卻中：先扣住，冷卻結束時只送最後一筆，且只在它和上次通知的狀態不同時才送。
+    """
+    if cfg.PERSON_NOTIFY_COOLDOWN_SEC <= 0:
+        if msg:
+            send_telegram_notification(msg)
+        return
+    send_now = None
+    with _person_notify_lock:
+        now = time.time()
+        st = _person_notify.setdefault(face_folder, {
+            'sent_at': 0.0, 'sent_kind': None, 'held': None, 'held_count': 0, 'timer': None})
+        if now - st['sent_at'] >= cfg.PERSON_NOTIFY_COOLDOWN_SEC:
+            if msg:
+                st['sent_at'], st['sent_kind'] = now, kind
+                send_now = msg
+        else:
+            st['held'] = (kind, msg, name)
+            st['held_count'] += 1
+            if st['timer'] is None:
+                delay = max(0.1, st['sent_at'] + cfg.PERSON_NOTIFY_COOLDOWN_SEC - now)
+                st['timer'] = threading.Timer(delay, _flush_person_event, args=(face_folder,))
+                st['timer'].daemon = True
+                st['timer'].start()
+            if msg:
+                elog(f"🔕 NOTIFY | {name} | {kind} Telegram held "
+                     f"(cooldown {cfg.PERSON_NOTIFY_COOLDOWN_SEC}s after the {st['sent_kind']} message)")
+    if send_now:
+        send_telegram_notification(send_now)
+
+
+def _flush_person_event(face_folder):
+    """冷卻結束：扣住的最後一筆若和上次通知的狀態不同 → 補送（附註合併筆數）。"""
+    send = None
+    with _person_notify_lock:
+        st = _person_notify.get(face_folder)
+        if not st:
+            return
+        held, n = st['held'], st['held_count']
+        st['held'], st['held_count'], st['timer'] = None, 0, None
+        if not held:
+            return
+        kind, msg, name = held
+        if msg and kind != st['sent_kind']:
+            st['sent_at'], st['sent_kind'] = time.time(), kind
+            send = msg + f"\n🔕 冷卻期間合併 {n} 筆進出紀錄，此為最後狀態"
+    if send:
+        send_telegram_notification(send)
+        elog(f"🔔 NOTIFY | {name} | held {kind} sent after cooldown ({n} ENTER/EXIT merged)")
+    else:
+        elog(f"🔕 NOTIFY | {name} | {n} ENTER/EXIT merged during cooldown, "
+             f"final {kind} = nothing new to send")
+
+
 def _do_notify_unknown_left(cam_id):
     """Send notification when a previously-alerted unknown person has left the room."""
     ts = datetime.now().strftime("%Y/%m/%d %H:%M:%S")
@@ -99,7 +163,8 @@ def _do_notify_enter(name, face_folder, cam_id=1):
     # Debounce: skip Telegram if notified recently for same person
     with _enter_notify_lock:
         last = _last_enter_notify.get(face_folder, 0)
-        if time.time() - last < ENTER_NOTIFY_COOLDOWN:
+        # 每人冷卻開著時不用這個 60 秒防抖：它會直接丟掉 ENTER，冷卻結束時就補送不到「人其實在室內」的最後狀態
+        if cfg.PERSON_NOTIFY_COOLDOWN_SEC <= 0 and time.time() - last < ENTER_NOTIFY_COOLDOWN:
             log_room_event("ENTER", name, face_folder, cam_id)
             print(f"🚪 ENTER logged: {name} (Telegram skipped — cooldown)")
             return
@@ -123,6 +188,7 @@ def _do_notify_enter(name, face_folder, cam_id=1):
     if authorized and in_business_hours:
         log_room_event("ENTER", name, face_folder, cam_id)
         print(f"🚪 ENTER logged: {name} (Telegram skipped — work hours)")
+        _person_event(face_folder, name, "ENTER", None)
         return
 
     # Case 2: Authorized but outside work hours → notify after-hours
@@ -135,7 +201,7 @@ def _do_notify_enter(name, face_folder, cam_id=1):
         status_tag = " (未授權進入)"
 
     msg = f"{icon} {name} 進入實驗室{status_tag}\n🕐 {ts}\n📍 IoT Lab"
-    send_telegram_notification(msg)
+    _person_event(face_folder, name, "ENTER", msg)
     log_room_event("ENTER", name, face_folder, cam_id)
     print(f"🚪 ENTER logged: {name}")
 
@@ -148,6 +214,6 @@ def _do_notify_exit(name, face_folder, duration_sec, cam_id=3):
             f"🕐 {ts}\n"
             f"⏱ 停留 {mins} 分鐘\n"
             f"📍 IoT Lab")
-    send_telegram_notification(msg)
+    _person_event(face_folder, name, "EXIT", msg)
     log_room_event("EXIT", name, face_folder, cam_id)
     print(f"🚪 EXIT logged: {name} (duration {mins} min)")
