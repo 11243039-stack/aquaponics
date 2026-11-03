@@ -33,6 +33,12 @@ MOTION_FORCED_INTERVAL = 30     # force inference every 30s regardless of motion
 # ── Cameras ────────────────────────────────────────────────────────
 SURV_IDS = [1, 2, 3]
 
+# ── Web view only (2026-11-02): person boxes on the 攝影機 2/3/4 streams, like 攝影機 1 ──
+# Drawn on a separate copy for /video_feed/<id>; detection, event captures and face enrollment keep the
+# raw frame. Boxes = the last YOLO run of surv_detect_loop; a name only when the door shadow read the face.
+SURV_DRAW_BOXES  = True
+SURV_BOX_MAX_AGE = 35   # sec: a motion-skipped (still) scene keeps the last run's boxes up to the forced run (30 s)
+
 # ── Cameras that skip face recognition (e.g. exit cam sees only legs) ──
 CAM_NO_FACE_RECOGNITION = set()  # Enable face rec on all cameras (was {2} for cam2/室內)
 

@@ -792,6 +792,7 @@ def surv_detect_loop(cam_id):
                         del surv_track_born[t]
                 # 🧪 door shadow: every YOLO run (also 0 boxes) → its own tracker + face reads (never raises)
                 door_vision.submit_surv(cam_id, now, img, raw_boxes)
+                capture.note_surv_boxes(cam_id, now, raw_boxes)   # web view boxes (never raises)
             else:  # 🧪 door shadow: motion-skipped → same people in view, keep their tracks (never raises)
                 door_vision.note_still(cam_id, now)
 

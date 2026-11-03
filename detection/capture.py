@@ -30,6 +30,10 @@ surv_frames       = {}
 surv_frame_counts = {i: 0 for i in config.SURV_IDS}
 surv_locks        = {i: threading.Lock() for i in config.SURV_IDS}
 surv_online       = {i: False for i in config.SURV_IDS}
+# Web view only (SURV_DRAW_BOXES): the stream sends surv_view_frames when set, else the raw surv_frames
+surv_view_frames  = {}
+surv_boxes        = {}   # cam -> (ts, [(x1, y1, x2, y2, conf), ...]) — last YOLO run (note_surv_boxes)
+surv_box_names    = {}   # cam -> [((x1, y1, x2, y2), folder or None), ...] — door shadow tracker
 
 
 def refresh_camera_indices():
@@ -143,6 +147,52 @@ def close_all_cameras():
     surv_caps.clear()
 
 
+def note_surv_boxes(cam_id, ts, yolo_boxes):
+    """surv_detect_loop hook — after every YOLO run (also 0 boxes = nobody). Web view only. Never raises."""
+    try:
+        surv_boxes[cam_id] = (ts, [(*(float(v) for v in b.xyxy[0]), float(b.conf[0])) for b in yolo_boxes])
+    except Exception as e:
+        log_error(f"capture:boxes{cam_id}", f"⚠️ CAM{cam_id} | box note failed: {type(e).__name__}: {e}")
+
+
+def _box_iou(a, b):
+    ix = max(0.0, min(a[2], b[2]) - max(a[0], b[0]))
+    iy = max(0.0, min(a[3], b[3]) - max(a[1], b[1]))
+    inter = ix * iy
+    union = (a[2] - a[0]) * (a[3] - a[1]) + (b[2] - b[0]) * (b[3] - b[1]) - inter
+    return inter / union if union > 0 else 0.0
+
+
+def _draw_surv_boxes(cam_id, img):
+    """Draw the last YOLO run's person boxes on img (in place), styled like 攝影機 1, plus "People: N".
+    Returns None when there is nothing to draw (the stream then sends the raw frame). Never raises."""
+    try:
+        entry = surv_boxes.get(cam_id)
+        if not entry or not entry[1] or time.time() - entry[0] > config.SURV_BOX_MAX_AGE:
+            return None
+        names = surv_box_names.get(cam_id) or []
+        for x1, y1, x2, y2, conf in entry[1]:
+            best = max(names, key=lambda n: _box_iou((x1, y1, x2, y2), n[0]), default=None)
+            name = best[1] if best and _box_iou((x1, y1, x2, y2), best[0]) >= 0.3 else None
+            color = (0, 200, 0) if name else (0, 255, 0)
+            label = name if name else f"Person {conf:.0%}"
+            x1, y1, x2, y2 = int(x1), int(y1), int(x2), int(y2)
+            cv2.rectangle(img, (x1, y1), (x2, y2), color, 2)
+            (tw, th), _ = cv2.getTextSize(label, cv2.FONT_HERSHEY_SIMPLEX, 0.55, 2)
+            ty = max(y1, th + 10)          # box cut by the frame top → label stays inside the frame
+            cv2.rectangle(img, (x1, ty - th - 10), (x1 + tw + 4, ty), color, -1)
+            cv2.putText(img, label, (x1 + 2, ty - 5), cv2.FONT_HERSHEY_SIMPLEX, 0.55, (255, 255, 255), 2)
+        count = f"People: {len(entry[1])}"
+        (tw, th), _ = cv2.getTextSize(count, cv2.FONT_HERSHEY_SIMPLEX, 0.6, 2)
+        h, w = img.shape[:2]
+        cv2.rectangle(img, (w - tw - 14, h - th - 14), (w, h), (0, 0, 0), -1)
+        cv2.putText(img, count, (w - tw - 7, h - 7), cv2.FONT_HERSHEY_SIMPLEX, 0.6, (255, 255, 255), 2)
+        return img
+    except Exception as e:
+        log_error(f"capture:draw{cam_id}", f"⚠️ CAM{cam_id} | box overlay failed: {type(e).__name__}: {e}")
+        return None
+
+
 def surv_capture_loop(cam_id, phys_idx):
     """cam_id = logical display ID (1/2/3), phys_idx = physical camera index."""
     global surv_frames, surv_frame_counts, surv_online, surv_caps
@@ -235,8 +285,14 @@ def surv_capture_loop(cam_id, phys_idx):
 
             ret, buf = cv2.imencode('.jpg', img, [cv2.IMWRITE_JPEG_QUALITY, 50])
             if ret:
+                # web view: boxes on top of the already-encoded raw frame (img is not used after this)
+                view_bytes = None
+                if config.SURV_DRAW_BOXES and _draw_surv_boxes(cam_id, img) is not None:
+                    ok, vbuf = cv2.imencode('.jpg', img, [cv2.IMWRITE_JPEG_QUALITY, 50])
+                    view_bytes = vbuf.tobytes() if ok else None
                 with surv_locks[cam_id]:
                     surv_frames[cam_id]       = buf.tobytes()
+                    surv_view_frames[cam_id]  = view_bytes
                     surv_frame_counts[cam_id] += 1
                 if surv_frame_counts[cam_id] <= 3:
                     print(f"📸 SURV CAM{cam_id}: frame #{surv_frame_counts[cam_id]} stored (size={len(buf)}B)")
@@ -290,7 +346,7 @@ def generate_surv_stream(cam_id):
             if count != last_count:
                 last_count = count
                 with surv_locks[cam_id]:
-                    frame_bytes = surv_frames.get(cam_id)
+                    frame_bytes = surv_view_frames.get(cam_id) or surv_frames.get(cam_id)
                 if frame_bytes:
                     yield (b'--frame\r\n'
                            b'Content-Type: image/jpeg\r\n\r\n' + frame_bytes + b'\r\n')

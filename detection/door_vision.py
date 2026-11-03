@@ -472,6 +472,8 @@ class _Reader:
         if self.app is not None and fu._db_ready:
             self._read_faces(cam, ts, img, current)
         self._count(cam, ts)
+        # web view (capture.SURV_DRAW_BOXES): the name of each box in this run, one atomic swap
+        capture.surv_box_names[cam] = [(tuple(t['box']), t['ident']) for t in current]
 
     def _read_faces(self, cam, ts, img, current):
         H = img.shape[0]

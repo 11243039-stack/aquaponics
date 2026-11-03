@@ -565,6 +565,53 @@ try:
           len(kinds("CAND")) == 1 and dl.snapshot()['episode'] == 2, f"{kinds('CAND')} {dl.snapshot()}")
     fresh(); dv._forward('relearn', (1,), "x", 4000.0, "-")
     check("'relearn' / 'learn' are only DOORREF lines, no door change", kinds("DOORREF") and not kinds("DOOR"))
+
+    # web view boxes on the 攝影機 2/3/4 streams (SURV_DRAW_BOXES, 2026-11-02) — display only
+    print("\n== web view boxes ==")
+    cap = dv.capture
+    _saved = {k: dict(getattr(cap, k)) for k in ('surv_boxes', 'surv_box_names', 'surv_frames', 'surv_view_frames')}
+    _log_error = cap.log_error
+    gray = np.full((480, 640, 3), 128, np.uint8)
+
+    class _Box:                            # stand-in for an ultralytics box
+        def __init__(self, xyxy, conf):
+            self.xyxy, self.conf = [xyxy], [conf]
+    try:
+        rd.app = object(); rd.read = stub_read(10.0); rd.trackers[1] = dv.Tracker()
+        fresh(); rd.process(1, 5000.0, img0, [B1])
+        check("reader hands each box's shadow name to the web view", cap.surv_box_names.get(1) == [(B1, 'X')],
+              str(cap.surv_box_names.get(1)))
+        cap.note_surv_boxes(1, time.time(), [_Box(B1, 0.9), _Box(B2, 0.8)])
+        im = gray.copy()
+        out = cap._draw_surv_boxes(1, im)
+        check("named box dark green, unnamed box bright green ('Person'), drawn in place",
+              out is im and tuple(im[200, B1[0]]) == (0, 200, 0) and tuple(im[200, B2[0]]) == (0, 255, 0),
+              f"{tuple(im[200, B1[0]])} {tuple(im[200, B2[0]])}")
+        check("'People: N' box in the bottom-right corner", tuple(im[479, 639]) == (0, 0, 0))
+        cap.note_surv_boxes(1, time.time(), [])
+        check("YOLO run with nobody → nothing drawn (the raw frame is sent)", cap._draw_surv_boxes(1, gray.copy()) is None)
+        cap.note_surv_boxes(1, time.time() - dcfg.SURV_BOX_MAX_AGE - 1, [_Box(B1, 0.9)])
+        check("boxes older than SURV_BOX_MAX_AGE → nothing drawn", cap._draw_surv_boxes(1, gray.copy()) is None)
+        cap.log_error = lambda *a, **k: None          # the next check must not write to system_events.log
+        cap.surv_boxes[1] = "broken"
+        check("a broken entry never raises (returns None → raw frame)", cap._draw_surv_boxes(1, gray.copy()) is None)
+        cap.surv_online[2] = True
+        with cap.surv_locks[2]:
+            cap.surv_frames[2], cap.surv_view_frames[2] = b'RAW', b'VIEW'
+            cap.surv_frame_counts[2] += 1
+        g = cap.generate_surv_stream(2)
+        first = next(g)
+        with cap.surv_locks[2]:
+            cap.surv_view_frames[2] = None
+            cap.surv_frame_counts[2] += 1
+        second = next(g)
+        g.close()
+        check("stream sends the boxed view when there is one, else the raw frame", b'VIEW' in first and b'RAW' in second)
+    finally:
+        cap.log_error = _log_error
+        for k, v in _saved.items():
+            getattr(cap, k).clear()
+            getattr(cap, k).update(v)
 finally:
     dv.fu._db_ready = _ready
     dv.capture.surv_online.update(_online)
