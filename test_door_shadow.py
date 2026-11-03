@@ -208,6 +208,37 @@ fresh(); enter_via_A("X", t); enter_via_A("Y", t + 1)
 read(1, t + 100, "X", near=True); read(1, t + 101, "Y", near=True)
 dl.on_door(True, t + 103); dl.on_door(False, t + 109); dl.tick(t + 125)
 check("D: two people leave together → two EXITs", len(kinds("EXIT")) == 2)
+# ── EXIT D 攝影機 3 check (2026-11-03): someone right outside when the door shuts (exit_setup shuts at t + 108) ──
+def outside(ts, tids=()):
+    dl.on_outside_frame(ts, [(x, None) for x in tids])
+
+
+exit_setup(); outside(t + 107.5, [5]); outside(t + 109, [5]); dl.tick(t + 124)
+check("D + 攝影機3 sees someone outside at the shut → EXIT D, 'check yes'",
+      len(kinds("EXIT")) == 1 and "攝影機3 check yes" in kinds("EXIT")[0][2], str(kinds("EXIT")))
+exit_setup(); outside(t + 109); outside(t + 110); dl.tick(t + 124)
+check("D + empty corridor after the shut, flag off → EXIT D as before, logged 'would block'",
+      len(kinds("EXIT")) == 1 and "would block" in kinds("EXIT")[0][2], str(kinds("EXIT")))
+_needs = acfg.SHADOW_EXIT_NEEDS_CAM3
+acfg.SHADOW_EXIT_NEEDS_CAM3 = True
+try:
+    exit_setup(); outside(t + 109); outside(t + 110); dl.tick(t + 124)
+    check("D, flag on + empty corridor → CANCEL, no EXIT, X still inside",
+          not kinds("EXIT") and kinds("CANCEL") and dl.snapshot()['inside'] == ["X"], str(SINK[-2:]))
+    exit_setup(); outside(t + 105, [5]); outside(t + 109); dl.tick(t + 124)
+    check("D, flag on: the only person on 攝影機3 was 3 s before the shut (like an entrant) → no EXIT",
+          not kinds("EXIT"))
+    exit_setup(); outside(t + 107.5, [5]); outside(t + 109, [5]); dl.tick(t + 124)
+    check("D, flag on + someone outside → EXIT D", len(kinds("EXIT")) == 1)
+    exit_setup(); dl.tick(t + 124)
+    check("D, flag on + no 攝影機3 frame after the shut (camera off) → not checked, EXIT D",
+          len(kinds("EXIT")) == 1 and "not checked" in kinds("EXIT")[0][2], str(kinds("EXIT")))
+    fresh(); enter_via_A("X", t); read(1, t + 100, near=True); dl.on_door(True, t + 102); outside(t + 150)
+    dl.tick(t + 178)
+    check("D, flag on + door propped open → not checked, EXIT D",
+          len(kinds("EXIT")) == 1 and "door still open" in kinds("EXIT")[0][2], str(kinds("EXIT")))
+finally:
+    acfg.SHADOW_EXIT_NEEDS_CAM3 = _needs
 # ── EXIT T / N ──
 fresh(); enter_via_A("X", t); dl.tick(t + 4 + 3590); x1 = not kinds("EXIT"); dl.tick(t + 4 + 3601)
 check("T: 60 min without an inside sighting → EXIT T, notify yes",
@@ -256,7 +287,7 @@ for tid, ident, faces, direction in [(11, "Z", 2, 'in'), (12, None, 1, 'in'), (1
                         'near': False, 'direction': direction})
 dl.on_track_end(2, {'tid': 9, 'first_ts': t4 - 8, 'last_ts': t4 - 1, 'obs': 6, 'first_area': .05, 'last_area': .3,
                     'max_area': .3, 'reads': [], 'faces': 2, 'ident': "Z", 'near': False, 'direction': 'in'})
-dl.on_door(False, t4 + 6); seen(3, t4 + 8, 11, 0.2, ident="Z"); dl.tick(t4 + 20)
+dl.on_door(False, t4 + 6); outside(t4 + 7); seen(3, t4 + 8, 11, 0.2, ident="Z"); dl.tick(t4 + 20)
 x1 = not kinds("EPISODE"); dl.tick(t4 + 27)
 ep = kinds("EPISODE")
 check("EPISODE line 20 s after the door shut", x1 and len(ep) == 1, str(ep))
@@ -265,6 +296,8 @@ if ep:
     check("EPISODE counts 攝影機4 in: 3 [Z, unknown face ×1, no face ×1]",
           "攝影機4 in: 3 [Z, unknown face ×1, no face ×1]" in d, d)
     check("EPISODE lists Z outside at the door and the confirmed ENTER", "(攝影機3): Z" in d and "ENTER Z (A)" in d, d)
+    check("EPISODE: after an entry the corridor is empty → '攝影機3 after shut: no', decisions still last",
+          "攝影機3 after shut: no (nobody outside" in d and d.rsplit(" | ", 1)[-1].startswith("decisions:"), d)
 fresh(); dl.tick(at(16, 0))
 check("STATE heartbeat line", len(kinds("STATE")) == 1)
 fresh()
@@ -459,6 +492,9 @@ try:
           f"{t3['ident']} {t3['reads']}")
     rd.read = stub_read(10.0); rd.process(2, 501.0, img0, [B1])
     check("reader: …then a frontal read of the same track → identity X", t3['ident'] == 'X', f"{t3['reads']}")
+    check("reader: every 攝影機3 frame feeds the EXIT D 攝影機3 check (frame time + who is in view)",
+          list(dl._cam3_frames) == [500.0, 501.0]
+          and list(dl._cam3_seen) == [(500.0, t3['tid'], None), (501.0, t3['tid'], 'X')], str(list(dl._cam3_seen)))
 
     # 攝影機 2: only a close AND frontal face is "near the door" (user rule 2026-10-31)
     def cam2_read(ts, yaw, fw, pitch=0.0):

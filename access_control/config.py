@@ -76,6 +76,12 @@ SHADOW_PENDING_MAX_SEC     = 120    # … and never waits longer than N s (door 
 SHADOW_EXIT_DOOR_WINDOW_SEC = 15    # EXIT D: 攝影機 2 near-door read at most N s before the door opens
 SHADOW_EXIT_CONFIRM_SEC    = 15     # EXIT D: not seen inside for N s after the door closed
 SHADOW_DOOR_OPEN_MAX_SEC   = 60     # EXIT D: door propped open → stop waiting for "closed" after N s
+# EXIT D 攝影機 3 check (2026-11-03, user OK): someone who just went out is right outside when the door shuts, so
+# 攝影機 3 (door leaf, looks out) sees them; after an ENTER the corridor is empty. Logs 10-30..11-01: 7/7 exits yes,
+# 0/6 entries. False = only written on the EXIT line ("would block"); True = no EXIT D without someone outside.
+SHADOW_EXIT_NEEDS_CAM3     = False
+SHADOW_CAM3_OUT_PRE_SEC    = 1.5    # … a 攝影機 3 person box from N s before the door counted as shut (its last frames)
+SHADOW_CAM3_OUT_POST_SEC   = 5      # … up to N s after it (an entrant passed 攝影機 3 ≈ 3 s before the shut)
 SHADOW_TIMEOUT_MIN         = 60     # EXIT T: no read/presence anywhere for N minutes
 SHADOW_NIGHT_CLOSE         = "03:00"  # EXIT N: close everyone still inside once a night
 SHADOW_STATE_LOG_SEC       = 600    # STATE heartbeat line every N s

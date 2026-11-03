@@ -142,7 +142,7 @@ Three numbering schemes exist. Web labels are offset by one from logical IDs:
   - Snapshots of every door open/close/reference event go to `detection/door_debug/` (kept 3 days). Check them by eye after moving any door camera.
   - Report: `python -X utf8 door_shadow_report.py [--date YYYY-MM-DD] [--truth door_truth.csv --alias jiabao=std002]` reads only log files and is safe while app.py runs. It prints door stats, shadow vs live decisions, reads per camera, door episodes and a per-person timeline.
   - With `--truth` (the team's record, lines `2026-10-31 09:15:20,std002,in`) it prints accuracy = matched / (real events + extra decisions). The enforce target is ≥ 95 %.
-  - Tests: `python -X utf8 test_door_shadow.py [--reader] [--smoke]` (2026-11-02: 113 checks without flags, 119 with `--reader --smoke` while the reader part skips itself). Covers decision rules with fake time, the door monitor on synthetic frames, the tracker, the 攝影機 2/3 frontal rules and COUNT through a stub reader, and monitor → door_logic forwarding.
+  - Tests: `python -X utf8 test_door_shadow.py [--reader] [--smoke]` (2026-11-03: 122 checks without flags, 128 with `--reader --smoke` while the reader part skips itself). Covers decision rules with fake time, the door monitor on synthetic frames, the tracker, the 攝影機 2/3 frontal rules and COUNT through a stub reader, and monitor → door_logic forwarding.
     - `--reader` adds the real face model on the 2026-10-30 captures; it skips itself once those files are deleted (24 h).
     - `--smoke` runs the real `door_vision.start()` threads with fed frames.
     - The tests remove the log handler, so they write nothing to `door_shadow_log.txt`. The smoke test points `DEBUG_DIR` at a temp folder.
@@ -268,6 +268,13 @@ Files:
   2. The door opens within 15 s (a read up to 3 s after opening also counts).
   3. No inside sighting for 15 s after the door shut (60 s cap if it is propped open).
   - **Only sightings after it shut cancel** (攝影機 1 also counts while it is open). Someone who turns round in the doorway is still counted as gone.
+  - **攝影機 3 check ("D", 2026-11-03, user OK; log-only, flag `SHADOW_EXIT_NEEDS_CAM3 = False`).**
+    - The signal: someone who just went out is right outside when the door shuts, so 攝影機 3 (door leaf, looks out) has a person box from 1.5 s before to 5 s after the shut (`SHADOW_CAM3_OUT_PRE/POST_SEC`). After an ENTER the corridor is empty: the entrant passed 攝影機 3 about 3 s before the shut.
+    - Logs 10-30 → 11-01 (TRACK lines): 7/7 real exits yes, including the 10-31 16:52 exit the shadow missed. 0/6 entries yes.
+    - Every EXIT D line ends with `攝影機3 check yes / no — would block / not checked`. Every EPISODE line has `攝影機3 after shut: yes|no|unknown`; `yes` with `EXIT decided 0` = a possible missed exit.
+    - Not checked (EXIT D as before) when there is no 攝影機 3 frame after the shut (camera off) or the door is still open (propped).
+    - `True`: a "no" turns into `CANCEL … stays inside`; EXIT T catches them if they really left. Before turning it on, check that the `no — would block` EXIT D lines were not real exits (e.g. at night, when 攝影機 3 is dark).
+    - Data: `door_logic.on_outside_frame`, fed for every 攝影機 3 frame by `door_vision._Reader.process`.
 - **EXIT T:** 60 min with no inside sighting. 攝影機 3 sightings do not count, because they are outside. Silent if the only evidence was one 攝影機 1 read (possible wrong match).
 - **EXIT N:** 03:00 each night, silent.
 - Every ENTER/EXIT/CORRECT line ends with `notify yes/no`.

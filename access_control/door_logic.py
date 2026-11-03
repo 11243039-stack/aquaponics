@@ -34,6 +34,11 @@ Rules (numbers in access_control/config.py, SHADOW_*):
             SHADOW_EXIT_DOOR_WINDOW_SEC, and no inside sighting of X in SHADOW_EXIT_CONFIRM_SEC after
             the door closed (攝影機 1 also counts while it is still open). Sightings during the opening
             do not cancel (X may turn round in the doorway).
+            攝影機 3 check (2026-11-03): someone who just went out is right outside when the door shuts,
+            so 攝影機 3 sees a person from SHADOW_CAM3_OUT_PRE_SEC before to SHADOW_CAM3_OUT_POST_SEC after
+            the shut; after an ENTER the corridor is empty. The EXIT line says yes / no / not checked (no
+            攝影機 3 frame after the shut, or the door still open). SHADOW_EXIT_NEEDS_CAM3 = True turns a
+            "no" into CANCEL (X stays inside; EXIT T if really gone); False = log only.
   EXIT T    no inside sighting of X for SHADOW_TIMEOUT_MIN minutes
   EXIT N    SHADOW_NIGHT_CLOSE (03:00) closes everyone still inside (silent)
   攝影機 3 alone or 攝影機 2 alone never ENTERs anyone (a 攝影機 2 CORRECT is silent, never an ENTER).
@@ -82,6 +87,8 @@ _door = {'open': False, 'opened_at': 0.0, 'closed_at': 0.0, 'episode': 0}
 _episodes = {}         # n -> episode dict
 _tracks_ended = deque(maxlen=400)   # (cam, summary) of finished vision tracks, for EPISODE lines
 _counts = {}           # cam -> people in view (COUNT lines, for the STATE line only)
+_cam3_frames = deque(maxlen=200)    # ts of every 攝影機 3 frame the reader processed (EXIT D 攝影機 3 check)
+_cam3_seen = deque(maxlen=600)      # (ts, tid, ident) of each person in those frames
 _night_done = [None]   # date string of the last night close
 _last_state_log = [0.0]
 
@@ -386,6 +393,35 @@ def on_track_end(cam, summary):
         _log_error(f"on_track_end: {type(e).__name__}: {e}")
 
 
+def on_outside_frame(ts, tracks):
+    """Every shadow-reader frame of 攝影機 3, also with nobody in view: tracks = [(tid, ident), ...] in
+    this frame. Only for the EXIT D 攝影機 3 check (who is right outside when the door shuts)."""
+    try:
+        with _lock:
+            _cam3_frames.append(ts)
+            for tid, ident in tracks:
+                _cam3_seen.append((ts, tid, ident))
+    except Exception as e:
+        _log_error(f"on_outside_frame: {type(e).__name__}: {e}")
+
+
+def _outside_at_shut(shut):
+    """EXIT D 攝影機 3 check: was a person right outside when the door shut (at `shut`, 0 = not shut)?
+    → ("yes" | "no" | "unknown", reason). No 攝影機 3 frame after the shut = camera off → "unknown"."""
+    if not shut:
+        return "unknown", "door still open"
+    lo, hi = shut - cfg.SHADOW_CAM3_OUT_PRE_SEC, shut + cfg.SHADOW_CAM3_OUT_POST_SEC
+    hits = [s for s in _cam3_seen if lo <= s[0] <= hi]
+    if hits:
+        who = {f"t{tid}{' ' + ident if ident else ''}" for _, tid, ident in hits}
+        return "yes", (f"someone outside ({', '.join(sorted(who))}, seen {hits[0][0] - shut:+.1f}.."
+                       f"{hits[-1][0] - shut:+.1f}s around the shut)")
+    n = sum(1 for ts in _cam3_frames if shut <= ts <= hi)
+    if n:
+        return "no", f"nobody outside ({n} 攝影機3 frame{'s' if n > 1 else ''} after the shut)"
+    return "unknown", "no 攝影機3 frame after the shut"
+
+
 def on_count(cam, ts, n, prev, where):
     """People in view of a counting camera (door_vision, SHADOW_COUNT_CAMS) changed, or a heartbeat.
     Log-only: kept for the STATE line, no rule reads it."""
@@ -427,15 +463,25 @@ def _tick(now):
         # EXIT D
         cand = p['cand']
         if p['inside'] and cand:
+            shut = 0.0
             if _door['episode'] == cand['episode'] and _door['open']:
                 ref = cand['door_ts'] + cfg.SHADOW_DOOR_OPEN_MAX_SEC      # door propped open: stop waiting
             else:
-                ep = _episodes.get(cand['episode'], {})
-                ref = ep.get('closed_at') or cand['door_ts']
+                shut = _episodes.get(cand['episode'], {}).get('closed_at', 0.0)
+                ref = shut or cand['door_ts']
             if now >= ref + cfg.SHADOW_EXIT_CONFIRM_SEC:
-                _exit(folder, p, "D", now, f"攝影機2 near-door {_fmt(cand['near_ts'])} → door #{cand['episode']} "
-                                           f"{_fmt(cand['door_ts'])} → not seen inside for "
-                                           f"{cfg.SHADOW_EXIT_CONFIRM_SEC}s after it shut", "yes")
+                head = (f"攝影機2 near-door {_fmt(cand['near_ts'])} → door #{cand['episode']} "
+                        f"{_fmt(cand['door_ts'])} → not seen inside for {cfg.SHADOW_EXIT_CONFIRM_SEC}s after it shut")
+                out, why = _outside_at_shut(shut)
+                if out == "no" and cfg.SHADOW_EXIT_NEEDS_CAM3:
+                    p['cand'] = None
+                    log("CANCEL", folder, f"EXIT candidate (door #{cand['episode']}) dropped — {head}, but 攝影機3 "
+                                          f"check no: {why} → stays inside (EXIT T if really gone)", now)
+                    _note_decision(f"NOEXIT {folder} (D: nobody outside)", now)
+                else:
+                    tag = {"yes": "yes", "no": "no — would block (SHADOW_EXIT_NEEDS_CAM3 off)",
+                           "unknown": "not checked"}[out]
+                    _exit(folder, p, "D", now, f"{head} · 攝影機3 check {tag}: {why}", "yes")
         # EXIT T
         if p['inside'] and now - max(p['last_any'], p['entered_at']) >= cfg.SHADOW_TIMEOUT_MIN * 60:
             phantom = p['rule'] == "CORRECT" and p['evidence'] == 0
@@ -503,11 +549,13 @@ def _summarize(n, ep, now, still_open=False):
                 opened - cfg.SHADOW_EXIT_DOOR_WINDOW_SEC <= s['last_ts'] <= opened + 3:
             before_in.append(s)
     exits = sum(1 for d in ep['decisions'] if d.startswith("EXIT"))
+    out, why = _outside_at_shut(0.0 if still_open else ep['closed_at'])
     log("EPISODE", f"#{n}",
         f"open {_fmt(opened)} → {'still open' if still_open else 'shut ' + _fmt(closed)} "
         f"({closed - opened:.0f}s) | outside at door (攝影機3): {_who(before_out)} | "
         f"near door inside (攝影機2): {_who(before_in)} | 攝影機4 in: {len(ins)} [{_who(ins)}] | "
         f"攝影機4 out: {len(outs)} [{_who(outs)}] (EXIT decided {exits}) | 攝影機4 other: {len(others)} | "
+        f"攝影機3 after shut: {out} ({why}) | "
         f"decisions: {'; '.join(ep['decisions']) if ep['decisions'] else '-'}", now)
 
 
@@ -543,6 +591,8 @@ def _reset_for_tests():
         _episodes.clear()
         _tracks_ended.clear()
         _counts.clear()
+        _cam3_frames.clear()
+        _cam3_seen.clear()
         _door.update({'open': False, 'opened_at': 0.0, 'closed_at': 0.0, 'episode': 0})
         _night_done[0] = None
         _last_state_log[0] = 0.0
