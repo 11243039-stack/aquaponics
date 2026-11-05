@@ -119,7 +119,7 @@ def main():
     if a.person:
         p = aliases.get(a.person.lower(), a.person).lower()
         sh = [r for r in sh if r[2].lower() == p
-              or r[1] in ("DOOR", "EPISODE", "DOORREF", "DOORSCORE", "STATE", "COUNT")]
+              or r[1] in ("DOOR", "EPISODE", "DOORREF", "DOORSCORE", "STATE", "COUNT", "GUEST")]
         lv = [r for r in lv if r[2].lower() == p]
     print(f"══ Door shadow report {a.date} ══  (shadow lines {len(sh)}, live ENTER/EXIT {len(lv)})\n")
 
@@ -188,6 +188,15 @@ def main():
             print(f"  {r[2]:>5} {d.split('|')[0].strip():32} in {m_in.group(1) if m_in else '?'} "
                   f"[{m_in.group(2) if m_in else ''}] out {m_out.group(1) if m_out else '?'} | "
                   f"{m_dec.group(1) if m_dec else '-'}")
+
+    guests = [r for r in sh if r[1] in ("GUEST", "GUESTOUT", "GUESTBACK", "GUESTHINT")]
+    if guests:
+        new = sum(len(re.findall(r"person-\d+ new", r[3])) for r in guests if r[1] == "GUEST")
+        alerts = sum(1 for r in guests if r[1] == "GUEST" and "| notify yes (陌生人)" in r[3])
+        print(f"\n── Guests (訪客 / 陌生人): {sum(1 for r in guests if r[1] == 'GUEST')} openings with a stranger, "
+              f"{new} new face group(s), 陌生人 Telegrams {alerts}")
+        for r in guests[-20:]:
+            print(f"  {r[0]:%H:%M:%S} {r[1]:9} {r[2]:>9} {r[3][:160]}")
 
     print("\n── Timeline per person (L = live, S = shadow)")
     per = defaultdict(list)

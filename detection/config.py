@@ -59,7 +59,10 @@ FRESH_TRACK_IDS       = False      # B1 cam 2-4 tracker: True = track ids never 
                                    #    a track (and its cached identity) is dropped only after TRACK_MAX_MISSES YOLO runs
                                    #    without it → a new person can no longer inherit the previous person's identity
 TRACK_MAX_MISSES      = 2          # B1: YOLO runs in a row (~0.5 s each) a track may be missed before it is gone
-YOLO_SIGHTING_CURRENT_ONLY = False # B2 攝影機 1: True = feed update_sighting only for tracks in the current frame
+YOLO_SIGHTING_CURRENT_ONLY = True  # B2 攝影機 1: True = feed update_sighting only for tracks in the current frame
+                                   #    (enforced 2026-11-05: 96 log-only "🧪 B2" lines 10-27..11-05; a stale track
+                                   #    lives ≤ ~5 s while someone is in view, but after an empty room it re-sighted
+                                   #    the previous person — hours old — the moment anyone appeared)
 MULTI_PERSON_SIGHTINGS     = False # B3 cam 2-4: True = every identified person in the frame reaches update_sighting,
                                    #    each with the zone flags of their own box (False = only the last one, first box)
 UNKNOWN_DEFER_SEC     = 8          # wait N sec before sending "unknown" alert (CAM1 entrance door)
@@ -92,6 +95,7 @@ DOOR_RELEARN_SEC         = 30       # one cam off while the other matches + stab
 DOOR_RELEARN_BOTH_SEC    = 60       # both cams off, door shut, views still → re-learn both (lights switched)
 DOOR_STUCK_OPEN_SEC      = 600      # "open" this long with both views stable → references assumed stale
 DOOR_DEBUG_KEEP_DAYS     = 3        # detection/door_debug/ snapshots at each door change
+GUEST_PHOTO_KEEP_DAYS    = 30       # detection/guest_captures/ photos of GUEST lines (like entry_/exit_ captures)
 SHADOW_READ_INTERVAL     = 0.8      # sec between face reads of the same shadow track …
 SHADOW_READ_INTERVAL_KNOWN = 4.0    # … once it was read as the same member twice (unless it walks toward 攝影機 2)
 SHADOW_READ_INTERVAL_NOFACE = 2.0   # … after 5 reads in a row found no face (back of the head)

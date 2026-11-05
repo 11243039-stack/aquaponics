@@ -5,7 +5,7 @@ from datetime import datetime
 from db.repos import log_room_event
 from detection.events import _save_capture
 from detection.log_utils import elog
-from .config import CAM_LABELS, STALE_OCCUPANT_SEC, UNKNOWN_COOLDOWN_SEC
+from .config import CAM_LABELS, DESK_STALE_SEC, STALE_OCCUPANT_SEC, UNKNOWN_COOLDOWN_SEC
 from .notifications import send_telegram_notification
 
 person_state      = {}
@@ -129,6 +129,7 @@ def _cleanup_stale_occupants():
 
     ข้อยกเว้น: ถ้ากล้องที่เห็นล่าสุดคือ 攝影機 1 (YOLO, cam_id=0) → ไม่ถือว่าออก
     เพราะโต๊ะทำงานอยู่ใต้กล้อง 攝影機 1 (มุมอับ) กล้องอื่นจะไม่เห็นคนที่กำลังนั่งทำงาน
+    — แต่ไม่เกิน DESK_STALE_SEC (2026-11-05): ไม่มีกล้องไหนเห็นนานกว่านั้น → ออก (0 = ข้ามตลอดไปแบบเดิม)
     """
     def _to_float(v):
         try:
@@ -144,14 +145,15 @@ def _cleanup_stale_occupants():
                 continue
             last_seen = st.get("last_seen", {})
             # หากล้องที่เห็นล่าสุด
-            last_cam, _ = max(
+            last_cam, last_ts = max(
                 ((cam, ts) for cam, ts in last_seen.items() if _to_float(ts) > 0),
                 key=lambda x: _to_float(x[1]),
                 default=(None, 0),
             )
+            gone = now - _to_float(last_ts)
             # 攝影機 1 (YOLO, cam_id=0) อยู่เหนือโต๊ะทำงาน — คนที่นั่งทำงานจะหายจากทุกกล้อง
-            # แต่ไม่ได้ออกไป → ข้ามการตรวจสอบ stale
-            if last_cam == 'yolo':
+            # แต่ไม่ได้ออกไป → ข้ามการตรวจสอบ stale (จนถึง DESK_STALE_SEC)
+            if last_cam == 'yolo' and not (DESK_STALE_SEC and gone >= DESK_STALE_SEC):
                 continue
             any_seen = any(
                 now - _to_float(ts) < STALE_OCCUPANT_SEC
@@ -159,16 +161,20 @@ def _cleanup_stale_occupants():
                 if _to_float(ts) > 0
             )
             if not any_seen:
-                stale.append((ff, st["name"], last_cam))
+                stale.append((ff, st["name"], last_cam, gone))
                 st["inside"]          = False
                 st["entered_at"]      = None
                 st["exit_pending"]    = False
                 st["exit_started_at"] = 0
                 print(f"⏱️ STALE DETECTED: {st['name']} ff={ff} last_seen={st.get('last_seen')} last_cam={last_cam} any_seen={any_seen}")
-    for ff, name, last_cam in stale:
+    for ff, name, last_cam, gone in stale:
         record_exit(name)  # also removes from room_occupants
         threading.Thread(target=log_room_event,
                          args=("EXIT", name, ff, cam_db_id(last_cam)), daemon=True).start()
         # 舊寫法只 print → system_events.log 裡 ENTER/EXIT 對不起來
-        elog(f"🚪 EXIT  | {name} | stale: no camera saw them for > {STALE_OCCUPANT_SEC}s (last cam {last_cam})")
+        if last_cam == 'yolo':
+            why = f"desk timeout: no camera saw them for {gone / 60:.0f} min (last cam yolo, DESK_STALE_SEC={DESK_STALE_SEC})"
+        else:
+            why = f"stale: no camera saw them for > {STALE_OCCUPANT_SEC}s (last cam {last_cam})"
+        elog(f"🚪 EXIT  | {name} | {why}")
         print(f"⏱️ OCCUPANCY STALE: {name} ถูกลบ (ไม่เห็นนานเกิน)")

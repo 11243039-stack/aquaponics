@@ -34,8 +34,9 @@ def _first_line(message):
     return str(message).splitlines()[0][:60] if message else ""
 
 
-def send_telegram_notification(message, image_path=None):
-    """Send notification to Telegram in a separate thread with rate limiting"""
+def send_telegram_notification(message, image_path=None, retries=0):
+    """Send notification to Telegram in a separate thread with rate limiting.
+    retries = extra attempts 5 s apart after a failure (0 = one attempt, the old behaviour)."""
     global telegram_thread_pool, max_telegram_threads
 
     # Clean up finished threads
@@ -49,6 +50,19 @@ def send_telegram_notification(message, image_path=None):
         return
 
     def send_async():
+        try:
+            for attempt in range(retries + 1):
+                if attempt:
+                    time.sleep(5)
+                if send_once():
+                    break
+        finally:
+            try:
+                telegram_thread_pool.remove(threading.current_thread())
+            except ValueError:
+                pass
+
+    def send_once():
         try:
             if image_path:
                 url = f"https://api.telegram.org/bot{TELEGRAM_TOKEN}/sendPhoto"
@@ -72,15 +86,12 @@ def send_telegram_notification(message, image_path=None):
                     print(f"❌ TELEGRAM: 發送失敗，狀態碼: {response.status_code}")
                     log_error("telegram:http",
                               f"❌ TELEGRAM | HTTP {response.status_code}: {_first_line(message)}")
+            return response.status_code == 200
         except Exception as e:
             print(f"❌ TELEGRAM: 發送失敗 - {_redact(e)}")
             log_error("telegram:error",
                       f"❌ TELEGRAM | {type(e).__name__}: {_redact(e)} — {_first_line(message)}")
-        finally:
-            try:
-                telegram_thread_pool.remove(threading.current_thread())
-            except ValueError:
-                pass
+            return False
 
     # Send in background thread to avoid blocking
     thread = threading.Thread(target=send_async, daemon=True)

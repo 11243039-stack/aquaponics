@@ -52,6 +52,14 @@ Every ENTER/EXIT/CORRECT line says whether it would send a notification (notify 
 Each door opening also gets an EPISODE line: who was outside at the door (攝影機 3), who was near
 it inside (攝影機 2), how many people 攝影機 4 saw coming in / going out (member, unknown face, no
 face) — groundwork for the "person" (companion) feature.
+Guests (2026-11-05, SHADOW_GUEST_*) — the one part of the shadow that acts: Telegram + the web 今日訪客 list.
+It never touches person_state / room_occupants / the DB. Right after an EPISODE line, the 攝影機 4 "in" tracks
+whose clear faces were never close to any member are people ("person-N", numbered per day, same face = same
+person, also across openings). Each entry is a visit: 訪客 when a member came in with them or is inside,
+陌生人 otherwise (Telegram at once; 訪客 only outside SHADOW_GUEST_QUIET_HOURS), with a photo. Exit time:
+a door opening with someone outside afterwards and a stranger leaving (near 攝影機 2 or walking out at
+攝影機 4); else no stranger face inside for SHADOW_TIMEOUT_MIN (estimate); else the night close.
+Lines: GUEST, GUESTOUT, GUESTBACK (seen inside again after an 'out'), GUESTHINT.
 
 All entry points swallow their own exceptions: a bug here must never reach a detection loop.
 """
@@ -62,6 +70,8 @@ import time
 from collections import deque
 from datetime import datetime
 from logging.handlers import TimedRotatingFileHandler
+
+import numpy as np
 
 from . import config as cfg
 
@@ -91,9 +101,18 @@ _cam3_frames = deque(maxlen=200)    # ts of every 攝影機 3 frame the reader p
 _cam3_seen = deque(maxlen=600)      # (ts, tid, ident) of each person in those frames
 _night_done = [None]   # date string of the last night close
 _last_state_log = [0.0]
+# Guests (see the guests section): 'people' = face groups (id, emb sum, faces, first_ts, photo, notified_at),
+# 'visits' = one row per entry for the web list (in / out time, 訪客 or 陌生人, who with, photo).
+_guests = {'day': None, 'people': [], 'visits': [], 'dirty': False, 'stored': 0.0, 'hint': 0.0}
 
 # Optional sink for tests (list of (kind, who, detail)); None in production.
 test_sink = None
+# Guest hooks, set by door_vision.start() (None = feature off for that part; tests set stubs):
+photo_saver = None      # fn(filename, jpeg bytes) → saved path or "-"
+notify_fn = None        # fn(text, photo path or None) → Telegram (SHADOW_GUEST_NOTIFY)
+live_tracks_fn = None   # fn(cam) → summaries of that camera's tracks still alive
+live_inside_fn = None   # fn() → face folders the LIVE system has inside (person_state)
+guest_store = None      # fn(dict) → persist today's guests (door_vision: detection/guests_today.json)
 
 
 def _fmt(ts):
@@ -121,6 +140,8 @@ def _person(folder, name=None):
             'evidence': 0,            # inside sightings since the last ENTER/CORRECT
             'correct_src': None,      # (cam, track) of the 攝影機 2 read behind a CORRECT (see _saw_inside)
             'side_hint': None,        # (cam, track) last logged as a side-on 攝影機 2 read (no CORRECT)
+            'any_read': {},           # cam -> ts of the last accepted read, any pose (guests: who came along)
+            'exited_at': 0.0,         # last shadow EXIT (guests: a member who left is no longer "inside")
         }
     elif name:
         p['name'] = name
@@ -177,7 +198,7 @@ def _enter(folder, p, rule, now, detail, src=None):
 
 def _exit(folder, p, rule, now, detail, notify):
     stay = now - p['entered_at'] if p['entered_at'] else 0
-    p.update(inside=False, entered_at=0.0, cand=None, near_door=None)
+    p.update(inside=False, entered_at=0.0, cand=None, near_door=None, exited_at=now)
     log("EXIT", folder, f"rule {rule}: {detail} (stayed {stay / 60:.0f} min) | notify {notify}", now)
     _note_decision(f"EXIT {folder} ({rule})", now)
 
@@ -220,6 +241,7 @@ def _on_read(cam, ts, folder, name, conf, face_w, yaw, pitch, near, track, detai
     pose = f" yaw {yaw:+.0f} pitch {pitch:+.0f}" if yaw is not None and pitch is not None else ""
     where = f"{WEB.get(cam, cam)}" + (f" t{track}" if track is not None else "")
     p = _person(folder, name)
+    p['any_read'][cam] = max(p['any_read'].get(cam, 0.0), ts)
     side = cam == CAM_OUT and not cam3_frontal(yaw, pitch)
     log("READ", folder, f"{where} conf {conf:.2f} face {face_w:.0f}px{pose}{' near' if near else ''}"
                         f"{(' ' + detail) if detail else ''} | inside={p['inside']}"
@@ -496,6 +518,10 @@ def _tick(now):
         for folder, p in list(_people.items()):
             if p['inside']:
                 _exit(folder, p, "N", now, f"night close {cfg.SHADOW_NIGHT_CLOSE}", "no (night close)")
+        for v in _guests['visits']:
+            if not v['out_ts']:
+                _guest_out(v, v['last_seen'], "N", True, f"night close {cfg.SHADOW_NIGHT_CLOSE} (out time = last seen)",
+                           now)
     # EPISODE summaries
     for n, ep in list(_episodes.items()):
         if ep['done']:
@@ -506,6 +532,8 @@ def _tick(now):
             continue
         if now - ep['closed_at'] >= cfg.SHADOW_EPISODE_SUMMARY_SEC:
             _summarize(n, ep, now)
+    if cfg.SHADOW_GUEST_LOG:
+        _guests_tick(now)
     # STATE heartbeat
     if now - _last_state_log[0] >= cfg.SHADOW_STATE_LOG_SEC:
         _last_state_log[0] = now
@@ -540,9 +568,19 @@ def _summarize(n, ep, now, still_open=False):
     lo, hi = opened - 2, closed + cfg.SHADOW_EPISODE_GRACE_SEC
     ins, outs, others = [], [], []
     before_out, before_in = [], []
-    for cam, s in list(_tracks_ended):
+    tracks, live = list(_tracks_ended), set()
+    if live_tracks_fn is not None:     # 攝影機 4 tracks still in view: only those that started at this opening
+        try:
+            done = {s['tid'] for c, s in tracks if c == CAM_ROOM}
+            add = [s for s in live_tracks_fn(CAM_ROOM) if s['tid'] not in done and s['first_ts'] >= lo]
+            tracks += [(CAM_ROOM, s) for s in add]
+            live = {s['tid'] for s in add}
+        except Exception as e:
+            _log_error(f"live_tracks_fn: {type(e).__name__}: {e}")
+    for cam, s in tracks:
         if cam == CAM_ROOM and s['last_ts'] >= lo and s['first_ts'] <= hi:
-            {'in': ins, 'out': outs}.get(s['direction'], others).append(s)
+            d = 'still' if s['direction'] == 'out' and s['tid'] in live else s['direction']   # still in view: not gone
+            {'in': ins, 'out': outs}.get(d, others).append(s)
         elif cam == CAM_OUT and opened - cfg.SHADOW_ENTER_SEQ_SEC <= s['last_ts'] <= opened + 3:
             before_out.append(s)
         elif cam == CAM_IN_DOOR and s.get('near') and \
@@ -557,6 +595,343 @@ def _summarize(n, ep, now, still_open=False):
         f"攝影機4 out: {len(outs)} [{_who(outs)}] (EXIT decided {exits}) | 攝影機4 other: {len(others)} | "
         f"攝影機3 after shut: {out} ({why}) | "
         f"decisions: {'; '.join(ep['decisions']) if ep['decisions'] else '-'}", now)
+    if cfg.SHADOW_GUEST_LOG:
+        try:
+            _guests_at_door(n, ep, now, ins, outs, before_in, out)
+        except Exception as e:
+            _log_error(f"guests: {type(e).__name__}: {e}")
+
+
+# ── guests (2026-11-05) ────────────────────────────────────────────────────────
+# User rules 2026-11-05: someone whose face is nobody in faces_db is a 訪客 (guest) when a member came in
+# with them or a member is already inside, otherwise a 陌生人 (stranger) → Telegram at once. A 訪客 is
+# notified only outside SHADOW_GUEST_QUIET_HOURS. The web lists today's visits with entry and exit time.
+# Exit: at a door opening with someone outside afterwards (攝影機 3 check) and a stranger near 攝影機 2 or
+# an unidentified 攝影機 4 track walking out; else no stranger face inside for SHADOW_TIMEOUT_MIN
+# (time = last seen, marked as an estimate); else the night close.
+
+def _max_at_once(tracks):
+    """Most tracks alive at the same moment = the fewest different people they can be (a person whose
+    track broke shows up as tracks one after another, never at the same time)."""
+    ev = sorted([(s['first_ts'], 1) for s in tracks] + [(s['last_ts'], -1) for s in tracks],
+                key=lambda e: (e[0], -e[1]))
+    n = best = 0
+    for _, d in ev:
+        n += d
+        best = max(best, n)
+    return best
+
+
+def _stranger_face(s):
+    g = s.get('guest')
+    return not s.get('ident') and g is not None and g['max_sim'] < cfg.SHADOW_GUEST_MAX_SIM
+
+
+def _guest_day(now):
+    """Numbering starts again each day; a visit still open from yesterday is kept (night close ends it)."""
+    day = datetime.fromtimestamp(now).strftime("%Y-%m-%d")
+    if _guests['day'] == day:
+        return
+    still = [v for v in _guests['visits'] if not v['out_ts']]
+    _guests.update(day=day, visits=still)
+    if not still:
+        _guests['people'] = []
+
+
+def _match_person(emb):
+    """Today's face group this face belongs to (similarity ≥ SHADOW_GUEST_SAME_SIM) → (person, sim)."""
+    best, best_sim = None, -1.0
+    for p in _guests['people']:
+        sim = float(np.dot(p['emb'] / np.linalg.norm(p['emb']), emb))
+        if sim > best_sim:
+            best, best_sim = p, sim
+    return (best, best_sim) if best_sim >= cfg.SHADOW_GUEST_SAME_SIM else (None, best_sim)
+
+
+def _open_visit(pid):
+    return next((v for v in _guests['visits'] if v['person'] == pid and not v['out_ts']), None)
+
+
+def _guest_out(v, ts, how, est, detail, now):
+    v.update(out_ts=ts, out_how=how, out_est=est)
+    _guests['dirty'] = True
+    log("GUESTOUT", f"person-{v['person']}", f"{v['label']} out {'≈' if est else ''}{_fmt(ts)} — rule {how}: "
+                                             f"{detail} (in {_fmt(v['in_ts'])}, stayed {(ts - v['in_ts']) / 60:.0f} min)",
+        now)
+
+
+def _members_now(ep, ins, now):
+    """(came in with, already inside) member folders for a door opening."""
+    since = ep['opened_at'] - cfg.SHADOW_ENTER_SEQ_SEC
+    came = {s['ident'] for s in ins if s.get('ident')}
+    came |= {d.split()[1] for d in ep['decisions'] if d.startswith("ENTER ")}
+    came |= {f for f, p in _people.items()
+             if max(p['any_read'].get(CAM_OUT, 0.0), p['any_read'].get(CAM_ROOM, 0.0)) >= since}
+    recent = now - cfg.SHADOW_GUEST_MEMBER_RECENT_MIN * 60
+    inside = set()
+    for f, p in _people.items():
+        seen = max(p['last_any'], p['any_read'].get(CAM_DESK, 0.0), p['any_read'].get(CAM_IN_DOOR, 0.0))
+        if p['inside'] or (seen >= recent and seen > p['exited_at']):
+            inside.add(f)
+    if live_inside_fn is not None:
+        try:
+            inside |= set(live_inside_fn())
+        except Exception as e:
+            _log_error(f"live_inside_fn: {type(e).__name__}: {e}")
+    return sorted(came), sorted(inside - came)
+
+
+def _guests_at_door(n, ep, now, ins, outs, near_in, outside):
+    """Door opening n is over (EPISODE line written): who left, then who came in."""
+    _guest_day(now)
+    _guests_left(n, ep, now, outs, near_in, outside)
+    _guests_came(n, ep, now, ins)
+    _store_guests(now, force=True)
+
+
+def _guests_left(n, ep, now, outs, near_in, outside):
+    inside = [v for v in _guests['visits'] if not v['out_ts']]
+    if not inside:
+        return
+    member_exits = [d.split()[1] for d in ep['decisions'] if d.startswith("EXIT ")]
+    unident_out = [s for s in outs if not s.get('ident')]
+    near = [s for s in near_in if _stranger_face(s)]
+    leaving = max(len(unident_out) - len(member_exits), len(near))
+    if leaving <= 0:
+        return
+    if outside != "yes":     # "no" = corridor empty; "unknown" = 攝影機 3 off or the door still open → can't tell
+        log("GUESTHINT", f"#{n}", f"{leaving} possible guest exit(s) ({len(unident_out)} unidentified 攝影機4 out, "
+                                  f"{len(near)} stranger near 攝影機2) but 攝影機3 after the shut: {outside} → still "
+                                  f"inside (60-min rule if gone)", now)
+        return
+    chosen = []
+    for s in near + [s for s in unident_out if s.get('guest')]:      # 1. their face matches a guest inside
+        p, _ = _match_person(s['guest']['emb'])
+        v = _open_visit(p['id']) if p else None
+        if v and v not in chosen:
+            chosen.append(v)
+    by_age = sorted(inside, key=lambda v: v['last_seen'])
+    chosen += [v for v in by_age if set(v['with']) & set(member_exits) and v not in chosen]   # 2. left with them
+    chosen += [v for v in by_age if v not in chosen]                                         # 3. longest unseen
+    for v in chosen[:leaving]:
+        _guest_out(v, ep['opened_at'], "door", False,
+                   f"door #{n} {_fmt(ep['opened_at'])}: {len(unident_out)} unidentified 攝影機4 out, {len(near)} "
+                   f"stranger near 攝影機2, member exits {', '.join(member_exits) or '-'}, 攝影機3 after shut {outside}",
+                   now)
+
+
+def _guests_came(n, ep, now, ins):
+    strangers, unsure, noface = [], [], 0
+    for s in ins:
+        if s.get('ident'):
+            continue
+        if not s.get('guest'):
+            noface += 1
+        elif _stranger_face(s):
+            strangers.append(s)
+        else:
+            unsure.append(s['guest'])
+    if not strangers and not unsure:
+        return
+    came, inside = _members_now(ep, ins, now)
+    label = "guest" if came or inside else "stranger"
+    why = (f"came in with {', '.join(came)}" if came else f"{', '.join(inside)} inside" if inside
+           else "no member came in with them or was inside")
+    people = _guests['people']
+    new, again = [], {}
+    for s in sorted(strangers, key=lambda s: -s['guest']['n']):
+        g = s['guest']
+        p, sim = _match_person(g['emb'])
+        if p is not None:
+            p['emb'] = p['emb'] + g['emb'] * g['n']
+            p['faces'] += g['n']
+            if g['fw'] > p['fw'] and g.get('photo'):
+                p['fw'], p['photo_bytes'] = g['fw'], g['photo']
+            if p['episode'] == n:
+                p['tracks'] += 1
+            elif p['id'] not in again:
+                again[p['id']] = (p, sim)
+        else:
+            p = {'id': len(people) + 1, 'emb': g['emb'] * g['n'], 'faces': g['n'], 'tracks': 1, 'episode': n,
+                 'first_ts': s['first_ts'], 'fw': g['fw'], 'photo_bytes': g.get('photo'), 'photo': "-",
+                 'closest': (g['max_sim'], g['closest'] or '-'), 'notified_at': 0.0}
+            people.append(p)
+            new.append(p)
+    visits, parts = [], []
+    for p in new + [p for p, _ in again.values()]:
+        v = _open_visit(p['id'])
+        if v is not None:                       # walked past 攝影機 4 again while still counted inside
+            p['photo_bytes'] = None
+            v['last_seen'] = now
+            parts.append(f"person-{p['id']} again, still inside since {_fmt(v['in_ts'])} "
+                         f"(same face {again[p['id']][1]:.2f})")
+            continue
+        if p['photo_bytes'] and photo_saver is not None:
+            stamp = datetime.fromtimestamp(ep['opened_at']).strftime("%Y%m%d_%H%M%S")
+            p['photo'] = photo_saver(f"{stamp}_person-{p['id']}.jpg", p['photo_bytes'])
+        p['photo_bytes'] = None
+        v = {'n': len(_guests['visits']) + 1, 'person': p['id'], 'label': label, 'why': why,
+             'with': came or inside, 'in_ts': ep['opened_at'], 'out_ts': 0.0, 'out_how': None, 'out_est': False,
+             'last_seen': now, 'photo': p['photo'], 'episode': n}
+        _guests['visits'].append(v)
+        _guests['dirty'] = True
+        visits.append((p, v))
+        word = "訪客 (guest)" if label == "guest" else "陌生人 (stranger)"
+        if p['id'] not in again:
+            parts.append(f"person-{p['id']} new → {word} ({p['tracks']} track{'s' if p['tracks'] > 1 else ''}, "
+                         f"{p['faces']} clear face{'s' if p['faces'] > 1 else ''}, best {p['fw']:.0f}px, closest "
+                         f"member {p['closest'][1]} {p['closest'][0]:.2f}, photo {p['photo']})")
+        else:
+            parts.append(f"person-{p['id']} back → {word} (first seen {_fmt(p['first_ts'])}, same face "
+                         f"{again[p['id']][1]:.2f}, photo {p['photo']})")
+    if unsure:
+        g = max(unsure, key=lambda g: g['max_sim'])
+        parts.append(f"unsure ×{len(unsure)} (a face came close to a member: {g['closest']} {g['max_sim']:.2f})")
+    if noface:
+        parts.append(f"no clear face ×{noface}")
+    head = ""
+    if strangers:
+        least, most = _max_at_once(strangers), len(new) + len(again)
+        head = (f"{least} {'person' if least == 1 else 'people'}" if least >= most else f"{least}–{most} people") + \
+               f" ({len(strangers)} stranger track{'s' if len(strangers) > 1 else ''}, at most {least} at once) — "
+    notify = _guest_notify(visits, label, why, ep['opened_at'], now)
+    log("GUEST", f"#{n}", f"{why}: {head}{' · '.join(parts)} | notify {notify}", now)
+
+
+def _guest_notify(visits, label, why, ts, now):
+    """One message per door opening for its new visits; each face group at most once per cooldown."""
+    if not visits:
+        return "no (nobody new)"
+    lo, hi = cfg.SHADOW_GUEST_QUIET_HOURS
+    hm = datetime.fromtimestamp(ts).strftime("%H:%M")
+    if label == "guest" and lo <= hm < hi:
+        return f"no (訪客, {lo}–{hi})"
+    due = [(p, v) for p, v in visits if now - p['notified_at'] >= cfg.SHADOW_GUEST_NOTIFY_COOLDOWN_SEC]
+    if not due:
+        return f"no (told within {cfg.SHADOW_GUEST_NOTIFY_COOLDOWN_SEC // 60} min)"
+    reason = "陌生人" if label == "stranger" else f"訪客 outside {lo}–{hi}"
+    if not cfg.SHADOW_GUEST_NOTIFY or notify_fn is None:
+        return f"would (off: {reason})"
+    for p, _ in due:
+        p['notified_at'] = now
+    k = len(due)
+    when = datetime.fromtimestamp(ts).strftime("%H:%M:%S")
+    if label == "stranger":
+        text = (f"⚠️ 發現陌生人進入實驗室！{f'（{k} 人）' if k > 1 else ''}\n🕐 {when}\n"
+                f"沒有成員同行，室內也沒有成員")
+    else:
+        who = why.replace("came in with ", "與 ").replace(" inside", " 在室內")
+        text = f"👤 訪客進入實驗室{f'（{k} 人）' if k > 1 else ''}\n🕐 {when}\n👥 {who}"
+    photo = next((v['photo'] for _, v in due if v['photo'] not in (None, "-")), None)
+    try:
+        notify_fn(text, photo)
+    except Exception as e:
+        _log_error(f"notify_fn: {type(e).__name__}: {e}")
+        return f"failed ({type(e).__name__})"
+    return f"yes ({reason})"
+
+
+def on_stranger_seen(cam, ts, emb):
+    """door_vision: a clear frontal face at 攝影機 2/4 that is nobody in faces_db. Inside (door shut) it keeps
+    the matching guest — or, if the face matches nobody, every guest inside — from the 60-min exit; a guest
+    whose exit was ≤ SHADOW_TIMEOUT_MIN ago and whose face matches is put back inside."""
+    try:
+        with _lock:
+            if not cfg.SHADOW_GUEST_LOG or not _inside_ev(cam, ts):
+                return
+            inside = [v for v in _guests['visits'] if not v['out_ts']]
+            p, sim = _match_person(emb)
+            if p is not None:
+                v = _open_visit(p['id'])
+                if v is not None:
+                    v['last_seen'] = max(v['last_seen'], ts)
+                    return
+                last = next((v for v in reversed(_guests['visits']) if v['person'] == p['id']), None)
+                if last and ts - last['out_ts'] <= cfg.SHADOW_TIMEOUT_MIN * 60:
+                    log("GUESTBACK", f"person-{p['id']}", f"seen inside at {WEB.get(cam, cam)} (same face {sim:.2f}) "
+                                                          f"after 'out' {_fmt(last['out_ts'])} ({last['out_how']}) → "
+                                                          f"still inside", ts)
+                    last.update(out_ts=0.0, out_how=None, out_est=False, last_seen=ts)
+                    _guests['dirty'] = True
+                    return
+            for v in inside:
+                v['last_seen'] = max(v['last_seen'], ts)
+            recent_out = [v for v in _guests['visits'] if v['out_how'] == "door"
+                          and 0 <= ts - v['out_ts'] <= cfg.SHADOW_TIMEOUT_MIN * 60]
+            if p is None and not inside and recent_out:   # small faces often match nobody: the guest who 'left' last
+                v = recent_out[-1]
+                log("GUESTBACK", f"person-{v['person']}", f"a stranger face inside at {WEB.get(cam, cam)} (matches "
+                                                          f"no face group, best {sim:.2f}) after 'out' {_fmt(v['out_ts'])} "
+                                                          f"(door) → that guest is still inside", ts)
+                v.update(out_ts=0.0, out_how=None, out_est=False, last_seen=ts)
+                _guests['dirty'] = True
+                return
+            if not inside and ts - _guests['hint'] >= 600:
+                _guests['hint'] = ts
+                log("GUESTHINT", "-", f"stranger face inside at {WEB.get(cam, cam)} but no guest recorded (came in "
+                                      f"unseen — classroom door? — or the entry was missed)", ts)
+    except Exception as e:
+        _log_error(f"on_stranger_seen: {type(e).__name__}: {e}")
+
+
+def _guests_tick(now):
+    """EXIT T for guests (from _tick); the night close is in _tick's EXIT N."""
+    for v in _guests['visits']:
+        if not v['out_ts'] and now - v['last_seen'] >= cfg.SHADOW_TIMEOUT_MIN * 60:
+            _guest_out(v, v['last_seen'], "T", True,
+                       f"no stranger face inside for {cfg.SHADOW_TIMEOUT_MIN} min (out time = last seen)", now)
+    _store_guests(now)
+
+
+def _store_guests(now, force=False):
+    """Persist today's guests (guest_store hook): at once after a change, otherwise every 60 s while someone
+    is inside (their last_seen moves)."""
+    if guest_store is None:
+        return
+    if not (force or _guests['dirty']):
+        if now - _guests['stored'] < 60 or not any(not v['out_ts'] for v in _guests['visits']):
+            return
+    _guests.update(dirty=False, stored=now)
+    try:
+        guest_store({
+            'day': _guests['day'],
+            'people': [{k: (p[k].tolist() if k == 'emb' else p[k]) for k in
+                        ('id', 'emb', 'faces', 'tracks', 'episode', 'first_ts', 'fw', 'photo', 'closest',
+                         'notified_at')} for p in _guests['people']],
+            'visits': [dict(v) for v in _guests['visits']],
+        })
+    except Exception as e:
+        _log_error(f"guest_store: {type(e).__name__}: {e}")
+
+
+def load_guests(data, now=None):
+    """door_vision.start(): today's guests from the last run (a restart must not forget them)."""
+    now = time.time() if now is None else now
+    try:
+        with _lock:
+            day = datetime.fromtimestamp(now).strftime("%Y-%m-%d")
+            visits = [v for v in data.get('visits', []) if data.get('day') == day or not v.get('out_ts')]
+            if not visits:
+                return 0
+            people = [dict(p, emb=np.array(p['emb'], dtype=np.float32), photo_bytes=None, episode=-1,
+                           closest=tuple(p.get('closest') or (0.0, '-'))) for p in data.get('people', [])]
+            _guests.update(day=data.get('day'), people=people, visits=visits, dirty=False, stored=now)
+            log("INFO", "-", f"guests restored: {len(visits)} visit(s) today, "
+                             f"{sum(1 for v in visits if not v['out_ts'])} still inside", now)
+            return len(visits)
+    except Exception as e:
+        _log_error(f"load_guests: {type(e).__name__}: {e}")
+        return 0
+
+
+def guests_today():
+    """Today's visits for the web (app.py /api/guests/today), newest first."""
+    with _lock:
+        return [{'person': v['person'], 'label': v['label'], 'why': v['why'], 'with': v['with'],
+                 'in': _fmt(v['in_ts']), 'out': _fmt(v['out_ts']) if v['out_ts'] else None,
+                 'out_est': v['out_est'], 'inside': not v['out_ts'],
+                 'photo': os.path.basename(v['photo']) if v['photo'] not in (None, "-") else None}
+                for v in reversed(_guests['visits'])]
 
 
 # ── misc ───────────────────────────────────────────────────────────────────────
@@ -596,3 +971,4 @@ def _reset_for_tests():
         _door.update({'open': False, 'opened_at': 0.0, 'closed_at': 0.0, 'episode': 0})
         _night_done[0] = None
         _last_state_log[0] = 0.0
+        _guests.update(day=None, people=[], visits=[], dirty=False, stored=0.0, hint=0.0)

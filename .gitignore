@@ -27,3 +27,6 @@ detection/tuning_log.txt.*
 detection/door_shadow_log.txt
 detection/door_shadow_log.txt.*
 detection/door_debug/
+detection/guest_captures/
+detection/guests_today.json
+detection/guests_today.json.tmp

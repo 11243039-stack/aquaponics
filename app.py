@@ -25,6 +25,8 @@ from detection.log_utils import elog
 from db import config as dbconfig
 from db import repos, schema
 from db.connection import get_db_connection, get_tank_db_connection
+from access_control import config as acfg
+from access_control import door_logic
 from access_control import state as st
 from access_control import state_machine
 from access_control.notifications import send_telegram_notification
@@ -43,6 +45,7 @@ if not _os.getenv('SECRET_KEY'):
 
 APP_DIR      = _os.path.dirname(_os.path.abspath(__file__))
 CAPTURES_DIR = _os.path.join(APP_DIR, "detection", "captures")
+GUEST_DIR = _os.path.join(APP_DIR, "detection", "guest_captures")
 
 VALID_TANKS = dbconfig.VALID_TANKS
 
@@ -183,6 +186,26 @@ def get_room_status():
             if m.get("inside")
         ]
     return jsonify({"count": len(occupants), "occupants": occupants})
+
+
+@app.route('/api/guests/today')
+@login_required
+def get_guests_today():
+    """Today's 訪客 / 陌生人 visits from the door shadow (entry + exit time, photo), newest first."""
+    if not (dcfg.DOOR_SHADOW and acfg.SHADOW_GUEST_LOG and acfg.SHADOW_GUEST_WEB):
+        return jsonify({"guests": []})
+    return jsonify({"guests": door_logic.guests_today()})
+
+
+@app.route('/guest-photo/<filename>')
+@login_required
+def serve_guest_photo(filename):
+    # only names door_logic writes (YYYYmmdd_HHMMSS_person-N.jpg) → no path tricks possible
+    if re.fullmatch(r'\d{8}_\d{6}_person-\d+\.jpg', filename):
+        path = os.path.join(GUEST_DIR, filename)
+        if os.path.isfile(path):
+            return send_file(path, mimetype='image/jpeg')
+    return jsonify({'error': 'Image not found'}), 404
 
 
 @app.route('/api/face-photo/<face_folder>')

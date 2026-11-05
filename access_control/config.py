@@ -9,6 +9,12 @@ UNKNOWN_COOLDOWN_SEC   = 300  # min sec (5 min) between unknown-person alerts pe
 
 # ── Occupancy ──────────────────────────────────────────────────────
 STALE_OCCUPANT_SEC = 300  # ถ้าคนไม่ถูก detect นานเกินนี้ → ถือว่าออกไปแล้ว (safety net)
+# 2026-11-05 (problem 3, "desk-stuck"): the stale check skips anyone whose last camera is 攝影機 1 (desk), and
+# it used to skip them FOREVER — someone who left while 攝影機 1 was the last camera to see them stayed "inside"
+# (6 times 10-27..11-05, up to 30 h; on 11-05 a 30-h std2 ghost showed up on the web next to a guest).
+# N > 0 = the desk exception ends after N s with no camera seeing them → EXIT like any stale one (DB row +
+# system_events.log, no Telegram); same 60 min as the door shadow's EXIT T. 0 = old behaviour (never).
+DESK_STALE_SEC = 3600
 
 # ── Multi-frame voting: force-accept if face rec can't decide but keeps seeing same candidate ──
 SURV_VOTE_CAMS        = set()       # which cameras use voting (CAM1 entrance = ambiguous-prone)
@@ -85,3 +91,20 @@ SHADOW_CAM3_OUT_POST_SEC   = 5      # … up to N s after it (an entrant passed 
 SHADOW_TIMEOUT_MIN         = 60     # EXIT T: no read/presence anywhere for N minutes
 SHADOW_NIGHT_CLOSE         = "03:00"  # EXIT N: close everyone still inside once a night
 SHADOW_STATE_LOG_SEC       = 600    # STATE heartbeat line every N s
+# Guests (2026-11-05): after each door opening, the 攝影機 4 "in" tracks whose face is clearly nobody in faces_db
+# are counted as people ("person-N", numbered per day) with a photo in detection/guest_captures/, listed on the
+# web with entry + exit time; 陌生人 → Telegram (see below). Never touches person_state / the DB. Data 10-30..11-05 (shadow TRACK lines, faces ≥ 40 px): a member's own rejected reads
+# at 攝影機 4 reach similarity 0.28–0.47 (median 0.44); unidentified tracks' best read median 0.22, p75 0.28.
+SHADOW_GUEST_LOG           = True   # False = guests off: no GUEST lines, no rows, no Telegram (reader data stays)
+SHADOW_GUEST_MIN_FACE      = 40     # a face counts as a clear stranger face from N px wide
+SHADOW_GUEST_MAX_SIM       = 0.35   # stranger = no read of the track came this close to any member (else "unsure")
+SHADOW_GUEST_SAME_SIM      = 0.40   # two stranger tracks are the same person if their mean faces are this similar
+SHADOW_GUEST_QUIET_HOURS   = ("08:00", "17:00")  # 訪客 (came with / met a member) → Telegram only outside these hours
+# 2026-11-05 evening (user): 訪客 = a member came in with them OR is already inside; 陌生人 = neither → Telegram at
+# once with the photo. Replay 10-30..11-05: 10 openings with strangers, 0 would have been 陌生人 (7 with the stricter
+# "came in with" only — at least 2 wrong: the shadow missed the member at the door). The old live
+# "發現不明人士" alert stays on next to it for 2–3 days (user), then compare.
+SHADOW_GUEST_NOTIFY        = True   # False = GUEST lines say "would (off: …)", nothing is sent
+SHADOW_GUEST_NOTIFY_COOLDOWN_SEC = 600  # one message per face group per N s
+SHADOW_GUEST_MEMBER_RECENT_MIN   = 30   # a member read / seen inside within N min counts as "inside" (→ 訪客)
+SHADOW_GUEST_WEB           = True   # /api/guests/today + the 今日訪客 list on index.html

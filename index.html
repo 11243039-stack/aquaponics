@@ -398,12 +398,7 @@
                         <span class="text-sm font-semibold text-slate-700 flex items-center gap-2">
                             <span id="camera-badge" class="w-2 h-2 bg-red-500 rounded-full animate-pulse inline-block"></span>
                             攝影機 1
-                            <span class="camera-status-text font-normal">開啟</span>
                         </span>
-                        <label class="switch">
-                            <input type="checkbox" checked class="camera-toggle">
-                            <span class="slider"></span>
-                        </label>
                     </div>
                     <div class="relative bg-slate-900 aspect-[4/3] flex items-center justify-center overflow-hidden">
                         <img src="/video_feed" alt="即時影像" class="w-full h-full object-cover" id="live-feed">
@@ -429,6 +424,10 @@
                             <span class="text-3xl">📷</span>
                             <span class="text-xs font-medium">離線</span>
                         </div>
+                        <div id="surv-off-1" class="hidden flex flex-col items-center gap-2 text-slate-400">
+                            <span class="text-3xl">📷</span>
+                            <span class="text-xs font-medium">攝影機已關閉</span>
+                        </div>
                     </div>
                 </div>
 
@@ -447,6 +446,10 @@
                             <span class="text-3xl">📷</span>
                             <span class="text-xs font-medium">離線</span>
                         </div>
+                        <div id="surv-off-2" class="hidden flex flex-col items-center gap-2 text-slate-400">
+                            <span class="text-3xl">📷</span>
+                            <span class="text-xs font-medium">攝影機已關閉</span>
+                        </div>
                     </div>
                 </div>
 
@@ -464,6 +467,10 @@
                         <div id="surv-offline-3" class="flex flex-col items-center gap-2 text-slate-400">
                             <span class="text-3xl">📷</span>
                             <span class="text-xs font-medium">離線</span>
+                        </div>
+                        <div id="surv-off-3" class="hidden flex flex-col items-center gap-2 text-slate-400">
+                            <span class="text-3xl">📷</span>
+                            <span class="text-xs font-medium">攝影機已關閉</span>
                         </div>
                     </div>
                 </div>
@@ -510,6 +517,16 @@
                     </div>
                     <div id="occupant-list" class="flex flex-wrap gap-2 min-h-[40px] items-center">
                         <span class="text-slate-400 text-xs">尚無人員在室內</span>
+                    </div>
+                    <!-- 今日訪客 (door shadow: 訪客 = came with / met a member, 陌生人 = alone) -->
+                    <div id="guest-section" class="hidden mt-3 pt-2.5 border-t border-slate-100">
+                        <div class="flex items-center gap-2 mb-2">
+                            <span class="text-sm">🪪</span>
+                            <span class="font-bold text-xs text-slate-700">今日訪客</span>
+                            <span id="guest-inside-badge"
+                                  class="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-blue-100 text-blue-700 hidden"></span>
+                        </div>
+                        <div id="guest-list" class="space-y-1.5 max-h-[220px] overflow-y-auto"></div>
                     </div>
                 </div>
 
@@ -786,7 +803,9 @@
         updateClock();
 
         // --- 攝影機切換 ---
-        // 頁首和攝影機 1 卡片各有一個開關（以前兩個用同一個 id，卡片上的那個按了沒反應）
+        // 頁首的 📷 開關：關 = 這個頁面不看任何鏡頭（攝影機 1–4 的串流都斷線），後端偵測照常進行
+        // （攝影機 1 卡片上原本的開關 2026-11-03 依使用者要求拿掉）
+        let camerasOn = true;
         const cameraToggles = document.querySelectorAll('.camera-toggle');
         const liveFeed = document.getElementById('live-feed');
         const cameraOffMsg = document.getElementById('camera-off-msg');
@@ -794,6 +813,7 @@
         const cameraStatusTexts = document.querySelectorAll('.camera-status-text');
 
         function setCameraOn(on) {
+            camerasOn = on;
             cameraToggles.forEach(t => { t.checked = on; });
             cameraStatusTexts.forEach(s => {
                 s.innerText = on ? '開啟' : '關閉';
@@ -811,7 +831,9 @@
                 liveFeed.classList.add('hidden');
                 cameraOffMsg.classList.remove('hidden');
                 cameraBadge.classList.remove('animate-pulse');
+                closeSurvModal();
             }
+            [1, 2, 3].forEach(renderSurv);
         }
 
         cameraToggles.forEach(t => t.addEventListener('change', () => setCameraOn(t.checked)));
@@ -1300,25 +1322,32 @@
         // --- 監控攝影機 ---
         const survOnline = { 1: false, 2: false, 3: false };
 
-        function applySurvStatus(camId, online) {
+        // ภาพจะแสดงเมื่อกล้องออนไลน์ และสวิตช์ 📷 บนหัวเว็บเปิดอยู่ (camerasOn)
+        function renderSurv(camId) {
             const feed    = document.getElementById(`surv-feed-${camId}`);
             const offline = document.getElementById(`surv-offline-${camId}`);
-            const dot     = document.getElementById(`dot-cam-${camId}`);
+            const off     = document.getElementById(`surv-off-${camId}`);
+            const show    = camerasOn && survOnline[camId];
 
-            if (online && !survOnline[camId]) {
-                // เพิ่งออนไลน์ → เริ่ม stream
-                feed.src = `/video_feed/${camId}`;
+            if (show && feed.classList.contains('hidden')) {
+                // เริ่ม stream (ใส่ timestamp เพื่อไม่ให้ใช้การเชื่อมต่อเก่า)
+                feed.src = `/video_feed/${camId}?t=${Date.now()}`;
                 feed.classList.remove('hidden');
-                offline.classList.add('hidden');
-                dot.classList.replace('bg-slate-300', 'bg-green-400');
-            } else if (!online && survOnline[camId]) {
-                // เพิ่งออฟไลน์ → หยุด stream
-                feed.src = '';
+            } else if (!show && !feed.classList.contains('hidden')) {
+                // หยุด stream: ต้องเอา src ออก ถ้าแค่ซ่อนภาพ MJPEG จะยังโหลดอยู่เบื้องหลัง
+                feed.removeAttribute('src');
                 feed.classList.add('hidden');
-                offline.classList.remove('hidden');
-                dot.classList.replace('bg-green-400', 'bg-slate-300');
             }
+            offline.classList.toggle('hidden', !camerasOn || survOnline[camId]);
+            off.classList.toggle('hidden', camerasOn);
+        }
+
+        function applySurvStatus(camId, online) {
+            const dot = document.getElementById(`dot-cam-${camId}`);
+            dot.classList.toggle('bg-green-400', online);
+            dot.classList.toggle('bg-slate-300', !online);
             survOnline[camId] = online;
+            renderSurv(camId);
         }
 
         async function fetchCamerasStatus() {
@@ -1331,7 +1360,7 @@
         }
 
         function openSurvModal(camId) {
-            if (!survOnline[camId]) return;
+            if (!survOnline[camId] || !camerasOn) return;
             // camId 是程式內編號（1–3），畫面上的名稱是 攝影機 2–4
             document.getElementById('surv-modal-title').innerText = `📡 攝影機 ${camId + 1}`;
             document.getElementById('surv-modal-feed').src = `/video_feed/${camId}`;
@@ -1443,14 +1472,16 @@
             const list = document.getElementById('occupant-list');
             const badge = document.getElementById('occupant-count-badge');
             const empty = document.getElementById('occupant-empty-badge');
+            const guestsIn = lastGuestsData.filter(g => g.inside).length;
             if (occ.length === 0) {
-                list.innerHTML = '<span class="text-slate-400 text-xs">尚無人員在室內</span>';
-                badge.classList.add('hidden');
-                empty.classList.remove('hidden');
+                list.innerHTML = `<span class="text-slate-400 text-xs">${guestsIn ? '尚無成員在室內' : '尚無人員在室內'}</span>`;
+                badge.textContent = guestsIn ? `訪客 ${guestsIn}` : '';
+                badge.classList.toggle('hidden', !guestsIn);
+                empty.classList.toggle('hidden', !!guestsIn);
                 return;
             }
 
-            badge.textContent = `${occ.length} 人`;
+            badge.textContent = `${occ.length} 人` + (guestsIn ? ` + 訪客 ${guestsIn}` : '');
             badge.classList.remove('hidden');
             empty.classList.add('hidden');
 
@@ -1481,6 +1512,51 @@
             setInterval(fetchOccupants, 3000);
             setInterval(renderOccupants, 1000);  // live elapsed timer
         }, 1200);
+
+        // --- 今日訪客 (/api/guests/today) ---
+        let lastGuestsData = [];
+        const escHtml = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+
+        async function fetchGuests() {
+            try {
+                const d = await (await fetch('/api/guests/today')).json();
+                lastGuestsData = d.guests || [];
+                renderGuests();
+            } catch(_) {}
+        }
+
+        function renderGuests() {
+            const section = document.getElementById('guest-section');
+            const list = document.getElementById('guest-list');
+            const badge = document.getElementById('guest-inside-badge');
+            section.classList.toggle('hidden', lastGuestsData.length === 0);
+            const inside = lastGuestsData.filter(g => g.inside).length;
+            badge.textContent = `在室 ${inside}`;
+            badge.classList.toggle('hidden', !inside);
+            list.innerHTML = lastGuestsData.map(g => {
+                const stranger = g.label === 'stranger';
+                const who = stranger ? '無成員同行'
+                    : (g.why || '').startsWith('came in with') ? `與 ${(g.with || []).join('、')} 同行`
+                    : `室內：${(g.with || []).join('、')}`;
+                const out = g.out ? (g.out_est ? `約 ${g.out}` : g.out) : '仍在室內';
+                const photo = g.photo
+                    ? `<img src="/guest-photo/${encodeURIComponent(g.photo)}" alt="" onclick="window.open(this.src)"
+                            class="w-9 h-9 rounded-lg object-cover flex-shrink-0 cursor-pointer border border-slate-200">`
+                    : `<div class="w-9 h-9 rounded-lg bg-slate-100 flex items-center justify-center flex-shrink-0">👤</div>`;
+                return `<div class="flex items-center gap-2 rounded-xl px-2 py-1.5 border ${g.inside ? 'bg-blue-50 border-blue-100' : 'bg-white/70 border-slate-100'}">
+                    ${photo}
+                    <div class="min-w-0 flex-1">
+                        <div class="flex items-center gap-1.5">
+                            <span class="px-1.5 py-0.5 rounded text-[10px] font-bold ${stranger ? 'bg-red-100 text-red-700' : 'bg-blue-100 text-blue-700'}">${stranger ? '陌生人' : '訪客'}</span>
+                            <span class="text-[10px] text-slate-500 truncate">${escHtml(who)}</span>
+                        </div>
+                        <div class="text-[11px] text-slate-700">進 ${escHtml(g.in)} · 出 ${escHtml(out)}</div>
+                    </div>
+                </div>`;
+            }).join('');
+        }
+
+        setTimeout(() => { fetchGuests(); setInterval(fetchGuests, 5000); }, 1500);
     </script>
 </body>
 

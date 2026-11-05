@@ -33,8 +33,16 @@ Feeds access_control/door_logic.py; nothing here changes a live decision.
    The motion gate skips YOLO while nothing moves; such a cycle (note_still) means "same people, same
    place", so tracks seen in the last YOLO run are kept alive instead of expiring after 10 s and coming
    back under a new id 30 s later at the forced run.
+
+4. Guests (2026-11-05). For each 攝影機 2/4 track the reader keeps how close any face read came to a member,
+   the mean embedding of its clear stranger faces and a JPEG of the clearest one (_note_guest_face), and
+   tells door_logic about every clear stranger face inside (on_stranger_seen). door_logic decides 訪客 /
+   陌生人 and the exit time; the hooks set in start() save the photos (detection/guest_captures/,
+   GUEST_PHOTO_KEEP_DAYS), send its Telegram (one retry), keep today's list in detection/guests_today.json
+   (reloaded at start) and give it the tracks still in view and who the live system has inside.
 """
 import glob
+import json
 import os
 import threading
 import time
@@ -50,9 +58,11 @@ from . import config as cfg
 from . import events
 from . import face_utils as fu
 from . import runtime
-from .log_utils import dprint, log_error
+from .log_utils import dprint, elog, log_error
 
 DEBUG_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "door_debug")
+GUEST_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "guest_captures")
+GUEST_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "guests_today.json")
 SW, SH = 80, 60          # door-monitor working size
 WEB = dl.WEB
 _TILE = {'yolo': 1, 1: 2, 2: 3, 3: 4}   # logical id → web tile number
@@ -310,6 +320,8 @@ class Tracker:
                     'last_read_ts': 0.0, 'presence_ts': 0.0, 'reads': [], 'faces': 0,
                     'idents': {}, 'ident': None, 'near': False, 'read_area': area, 'noface_run': 0,
                     'last_fw': None,
+                    # GUEST (攝影機 4): closest any read came to a member, sum of clear stranger faces, photo
+                    'g_max_sim': 0.0, 'g_closest': None, 'g_sum': None, 'g_n': 0, 'g_fw': 0.0, 'g_photo': None,
                 }
                 self.next_tid += 1
             current.append(t)
@@ -360,8 +372,33 @@ def summary(t):
         direction = 'out'     # box shrank = walked away (攝影機 4: toward the door)
     else:
         direction = 'still'
+    guest = None
+    if t.get('g_n'):
+        guest = {'n': t['g_n'], 'emb': t['g_sum'] / np.linalg.norm(t['g_sum']), 'max_sim': t['g_max_sim'],
+                 'closest': t['g_closest'], 'fw': t['g_fw'], 'photo': t['g_photo']}
     return {k: t[k] for k in ('tid', 'first_ts', 'last_ts', 'obs', 'first_area', 'last_area', 'max_area',
-                              'reads', 'faces', 'ident', 'near')} | {'direction': direction}
+                              'reads', 'faces', 'ident', 'near')} | {'direction': direction, 'guest': guest}
+
+
+def _note_guest_face(cam, ts, t, r, img):
+    """Guests (攝影機 2/4, door_logic decides): how close any read of this track came to a member, and the sum of
+    its clear stranger faces (frontal, ≥ SHADOW_GUEST_MIN_FACE) + a photo of the clearest one. Side-on faces are
+    left out: on 11-05 captures a profile scored 0.16 against everyone. A clear stranger face also tells
+    door_logic a guest is still inside (on_stranger_seen)."""
+    sim = 1.0 - r['best_d']
+    if sim > t['g_max_sim']:
+        t['g_max_sim'], t['g_closest'] = sim, r['best']
+    if (r['accepted'] or r['fw'] < dl.cfg.SHADOW_GUEST_MIN_FACE
+            or not dl._frontal(r['yaw'], r['pitch'], dl.cfg.SHADOW_FRONTAL_MAX_YAW, dl.cfg.SHADOW_FRONTAL_MAX_PITCH)):
+        return
+    t['g_sum'] = r['emb'].copy() if t['g_sum'] is None else t['g_sum'] + r['emb']
+    t['g_n'] += 1
+    if t['g_max_sim'] < dl.cfg.SHADOW_GUEST_MAX_SIM:
+        dl.on_stranger_seen(cam, ts, r['emb'])
+    if r['fw'] > t['g_fw']:
+        ok, buf = cv2.imencode(".jpg", wide_crop(img, t['box'])[0], [cv2.IMWRITE_JPEG_QUALITY, 85])
+        if ok:
+            t['g_fw'], t['g_photo'] = r['fw'], buf.tobytes()
 
 
 class _Reader:
@@ -410,7 +447,8 @@ class _Reader:
     def read(self, cam, img, box):
         """One face read for one person box → dict (face=False when no usable face; every key always present)."""
         none = {'face': False, 'accepted': False, 'reason': 'noface', 'fw': 0.0, 'fh': 0.0, 'det': 0.0,
-                'yaw': None, 'pitch': None, 'best': None, 'best_d': None, 'second': None, 'second_d': None}
+                'yaw': None, 'pitch': None, 'best': None, 'best_d': None, 'second': None, 'second_d': None,
+                'emb': None}
         crop, ox, _ = wide_crop(img, box)
         if crop.size == 0 or crop.shape[0] < 16 or crop.shape[1] < 16:
             return none
@@ -448,6 +486,7 @@ class _Reader:
             return r
         emb = f.embedding.astype(np.float32)
         emb /= np.linalg.norm(emb)
+        r['emb'] = emb
         d = 1.0 - E @ emb
         order = np.argsort(d)
         r['best'], r['best_d'] = self.labels[order[0]], float(d[order[0]])
@@ -502,6 +541,8 @@ class _Reader:
             t['noface_run'] = 0
             t['faces'] += 1
             t['last_fw'] = r['fw']
+            if cam in (dl.CAM_ROOM, dl.CAM_IN_DOOR) and r.get('emb') is not None:
+                _note_guest_face(cam, ts, t, r, img)
             t['near'] = t['near'] or near
             side_close = " close-side" if close and not near else ""
             if r['accepted']:
@@ -695,14 +736,64 @@ def _save_debug(kind, now, frames):
         return "-"
 
 
+def _save_guest_photo(name, jpg):
+    """door_logic.photo_saver: GUEST photo → detection/guest_captures/<name>; returns the path for the log."""
+    try:
+        os.makedirs(GUEST_DIR, exist_ok=True)
+        with open(os.path.join(GUEST_DIR, name), "wb") as f:
+            f.write(jpg)
+        return f"detection/guest_captures/{name}"
+    except Exception as e:
+        log_error("door_shadow:guest", f"⚠️ DOOR SHADOW | guest photo failed: {type(e).__name__}: {e}")
+        return "-"
+
+
+def _save_guests(data):
+    """door_logic.guest_store: today's guests → detection/guests_today.json (written whole, then swapped in)."""
+    tmp = GUEST_FILE + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(data, f, ensure_ascii=False)
+    os.replace(tmp, GUEST_FILE)
+
+
+def _load_guests():
+    try:
+        if os.path.isfile(GUEST_FILE):
+            with open(GUEST_FILE, encoding="utf-8") as f:
+                dl.load_guests(json.load(f))
+    except Exception as e:
+        log_error("door_shadow:guests", f"⚠️ DOOR SHADOW | guests file unreadable: {type(e).__name__}: {e}")
+
+
+def _notify_guest(text, photo):
+    """door_logic.notify_fn: Telegram (one retry — a ReadTimeout once lost a message, 10-31)."""
+    from access_control.notifications import send_telegram_notification
+    path = os.path.join(GUEST_DIR, os.path.basename(photo)) if photo else None
+    send_telegram_notification(text, path if path and os.path.isfile(path) else None, retries=1)
+    elog(f"👤 GUEST | Telegram: {text.splitlines()[0]}")
+
+
+def _live_tracks(cam):
+    """door_logic.live_tracks_fn: summaries of the reader's tracks still in view at cam."""
+    return [summary(t) for t in list(_reader.trackers[cam].tracks.values())]
+
+
+def _live_inside():
+    """door_logic.live_inside_fn: who the LIVE system has inside (a member there makes a stranger a 訪客)."""
+    from access_control import state as st
+    with st.person_state_lock:
+        return [ff for ff, m in st.person_state.items() if m.get("inside")]
+
+
 def _purge_debug():
-    cutoff = time.time() - cfg.DOOR_DEBUG_KEEP_DAYS * 86400
-    for p in glob.glob(os.path.join(DEBUG_DIR, "*.jpg")):
-        try:
-            if os.path.getmtime(p) < cutoff:
-                os.remove(p)
-        except OSError:
-            pass
+    for folder, days in ((DEBUG_DIR, cfg.DOOR_DEBUG_KEEP_DAYS), (GUEST_DIR, cfg.GUEST_PHOTO_KEEP_DAYS)):
+        cutoff = time.time() - days * 86400
+        for p in glob.glob(os.path.join(folder, "*.jpg")):
+            try:
+                if os.path.getmtime(p) < cutoff:
+                    os.remove(p)
+            except OSError:
+                pass
 
 
 def _forward(kind, cams, info, now, snap):
@@ -761,6 +852,9 @@ def start():
         if not cfg.DOOR_SHADOW or _started[0]:
             return False
         _started[0] = True
+        dl.photo_saver, dl.notify_fn, dl.guest_store = _save_guest_photo, _notify_guest, _save_guests
+        dl.live_tracks_fn, dl.live_inside_fn = _live_tracks, _live_inside
+        _load_guests()
         threading.Thread(target=_reader_loop, name="door_shadow_reader", daemon=True).start()
         threading.Thread(target=_door_loop, name="door_shadow_door", daemon=True).start()
         dl.log("INFO", "-", f"door shadow started (log-only) — door cams {[WEB[c] for c in cfg.DOOR_CAMS]}, "
