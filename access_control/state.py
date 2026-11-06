@@ -4,7 +4,9 @@ from datetime import datetime
 
 from db.repos import log_room_event
 from detection.events import _save_capture
-from detection.log_utils import elog
+from detection.log_utils import dprint_on_change, elog, log_error
+from . import config as cfg
+from . import door_gate
 from .config import CAM_LABELS, DESK_STALE_SEC, STALE_OCCUPANT_SEC, UNKNOWN_COOLDOWN_SEC
 from .notifications import send_telegram_notification
 
@@ -122,6 +124,38 @@ def get_occupancy():
         return dict(room_occupants)
 
 
+def _to_float(v):
+    try:
+        return float(v)
+    except Exception:
+        return 0.0
+
+
+def _stale_gate(ff, st, now, gone):
+    """G1 (LIVE_EXIT_NEEDS_DOOR, 2026-11-06) for the stale safety net → (go ahead?, gate line or None).
+    No door opening since the last inside sighting (攝影機 2 / 4 / 1) → "left" only after
+    LIVE_GATE_NO_DOOR_STALE_SEC unseen. Log-only: always go ahead, the line says what enforcing would do.
+    Never raises: an error = go ahead (old rule)."""
+    try:
+        last_in = max(_to_float(st['last_seen'].get(c, 0)) for c in (1, 3, 'yolo'))
+        verdict, why = door_gate.exit_check(now, last_in, _to_float(st.get('entered_at_timestamp') or 0))
+        wait_min = cfg.LIVE_GATE_NO_DOOR_STALE_SEC // 60
+        if verdict is False and gone < cfg.LIVE_GATE_NO_DOOR_STALE_SEC:
+            if cfg.LIVE_EXIT_NEEDS_DOOR:
+                dprint_on_change(f"gate_stale:{ff}", round(last_in),
+                                 f"🚧 GATE {st['name']}: stale EXIT held — {why}; waits until {wait_min} min unseen",
+                                 heartbeat=3600)
+                return False, None
+            return True, (f"🚧 GATE  | {st['name']} | EXIT (stale): would hold — {why} "
+                          f"→ if enforced: waits until {wait_min} min unseen")
+        if verdict is False:
+            return True, f"🚧 GATE  | {st['name']} | EXIT (stale): timeout — {why}, {gone / 60:.0f} min unseen"
+        return True, f"🚧 GATE  | {st['name']} | EXIT (stale): {'ok' if verdict else 'not checked'} — {why}"
+    except Exception as e:
+        log_error("gate:stale", f"⚠️ GATE | stale check failed: {type(e).__name__}: {e}")
+        return True, None
+
+
 def _cleanup_stale_occupants():
     """
     Safety net: ถ้าคน inside อยู่นานแต่ไม่ถูกกล้องตรวจจับเกิน STALE_OCCUPANT_SEC
@@ -130,13 +164,9 @@ def _cleanup_stale_occupants():
     ข้อยกเว้น: ถ้ากล้องที่เห็นล่าสุดคือ 攝影機 1 (YOLO, cam_id=0) → ไม่ถือว่าออก
     เพราะโต๊ะทำงานอยู่ใต้กล้อง 攝影機 1 (มุมอับ) กล้องอื่นจะไม่เห็นคนที่กำลังนั่งทำงาน
     — แต่ไม่เกิน DESK_STALE_SEC (2026-11-05): ไม่มีกล้องไหนเห็นนานกว่านั้น → ออก (0 = ข้ามตลอดไปแบบเดิม)
+    Door gate G1 (2026-11-06): the 300-s rule also needs a door opening since the last inside sighting,
+    else it waits LIVE_GATE_NO_DOOR_STALE_SEC (enforced only with LIVE_EXIT_NEEDS_DOOR; _stale_gate).
     """
-    def _to_float(v):
-        try:
-            return float(v)
-        except Exception:
-            return 0.0
-
     now = time.time()
     stale = []
     with person_state_lock:
@@ -161,13 +191,33 @@ def _cleanup_stale_occupants():
                 if _to_float(ts) > 0
             )
             if not any_seen:
-                stale.append((ff, st["name"], last_cam, gone))
+                gate_lines = []
+                if last_cam != 'yolo':          # the desk timeout is already DESK_STALE_SEC
+                    go, line = _stale_gate(ff, st, now, gone)
+                    if not go:
+                        continue
+                    if line:
+                        gate_lines.append(line)
+                g = st.pop("gate_exit", None)   # an EXIT held by the state machine ends here
+                if g is not None and not g.get("watch"):
+                    gate_lines.append(f"🚧 GATE  | {st['name']} | EXIT ({g['path']}) then: stale EXIT after the "
+                                      f"hold of {now - g['since']:.0f}s")
+                elif g is not None:             # log-only, re-entered since, this EXIT replaces it
+                    gate_lines.append(f"🚧 GATE  | {st['name']} | EXIT ({g['path']}) then: superseded by a "
+                                      f"stale EXIT {now - g['since']:.0f}s later")
+                e = st.get("gate_enter")        # a log-only ENTER still followed: this EXIT ends it
+                if e is not None and e.get("watch"):
+                    st.pop("gate_enter")
+                    gate_lines.append(f"🚧 GATE  | {st['name']} | ENTER ({e['reason']}) then: stale EXIT "
+                                      f"{now - e['since']:.0f}s later, before a door opening or an inside-camera "
+                                      f"ENTER → if enforced: never entered")
+                stale.append((ff, st["name"], last_cam, gone, gate_lines))
                 st["inside"]          = False
                 st["entered_at"]      = None
                 st["exit_pending"]    = False
                 st["exit_started_at"] = 0
                 print(f"⏱️ STALE DETECTED: {st['name']} ff={ff} last_seen={st.get('last_seen')} last_cam={last_cam} any_seen={any_seen}")
-    for ff, name, last_cam, gone in stale:
+    for ff, name, last_cam, gone, gate_lines in stale:
         record_exit(name)  # also removes from room_occupants
         threading.Thread(target=log_room_event,
                          args=("EXIT", name, ff, cam_db_id(last_cam)), daemon=True).start()
@@ -177,4 +227,6 @@ def _cleanup_stale_occupants():
         else:
             why = f"stale: no camera saw them for > {STALE_OCCUPANT_SEC}s (last cam {last_cam})"
         elog(f"🚪 EXIT  | {name} | {why}")
+        for line in gate_lines:
+            elog(line)
         print(f"⏱️ OCCUPANCY STALE: {name} ถูกลบ (ไม่เห็นนานเกิน)")

@@ -6,6 +6,7 @@ import time
 import numpy as np
 import cv2
 from datetime import datetime
+from access_control import config as acc_cfg
 from .log_utils import dprint, dprint_on_change, iprint, log_error
 from . import tuning_log as tl   # 🎛 log ปรับจูน (log-only — ปิดได้ด้วย cfg.TUNING_LOG)
 
@@ -150,6 +151,35 @@ def _ensure_db():
     _build_db()
     with _db_build_lock:
         _db_building = False
+
+
+def _named_result(best_folder, confidence, access_rules, cam_id):
+    """An accepted match → {"name", "face_folder", "status", "confidence"}.
+    name = authorized_personnel.name when access_rules has the folder (else the folder). Since 2026-11-06 the result
+    also carries face_folder, so callers no longer map the name back (two people with one display name would
+    collide). The access window / is_active only make it "unauthorized" with ENFORCE_ACCESS_WINDOWS; until then a
+    🧪 line says who would be (the detector passed [] by mistake before, so nobody ever was)."""
+    rule = next((r for r in access_rules if r.get("face_folder") == best_folder), None) if access_rules else None
+    if rule is None:
+        # 🎛 TUNING: ผลสุดท้าย (path ปกติ)
+        tl.tlog(cam_id, 'RESULT', f"{best_folder} authorized conf={confidence}")
+        return {"name": best_folder, "face_folder": best_folder, "status": "authorized", "confidence": confidence}
+    display_name = rule.get("name", best_folder)
+    start = _time_to_str(rule.get("access_start", "00:00"))
+    end   = _time_to_str(rule.get("access_end",   "23:59"))
+    if not rule.get("is_active", True):
+        why = "inactive"
+    else:
+        now_str = datetime.now().strftime("%H:%M")
+        why = None if start <= now_str <= end else f"outside window {start}-{end}"
+    status = "unauthorized" if why and acc_cfg.ENFORCE_ACCESS_WINDOWS else "authorized"
+    if why and status == "authorized":
+        dprint_on_change(f"access_window:{best_folder}", why,
+                         f"🧪 ACCESS {display_name}: {why} — would be unauthorized "
+                         f"(ENFORCE_ACCESS_WINDOWS=False → authorized)", heartbeat=3600)
+    tl.tlog(cam_id, 'RESULT', f"{display_name} {status} conf={confidence} "
+                              + (f"({why})" if why else f"(window {start}-{end})"))
+    return {"name": display_name, "face_folder": best_folder, "status": status, "confidence": confidence}
 
 
 def recognize_face(img_array, access_rules=None, cam_id=None):
@@ -302,27 +332,7 @@ def recognize_face(img_array, access_rules=None, cam_id=None):
                     return _unknown(candidate=best_folder, candidate_conf=round(1.0 - best_dist, 2),
                                     ambiguous_with=second_folder)
 
-        confidence = round(1.0 - best_dist, 2)
-
-        if access_rules:
-            rule = next(
-                (r for r in access_rules if r.get("face_folder") == best_folder), None
-            )
-            if rule:
-                display_name = rule.get("name", best_folder)
-                if not rule.get("is_active", True):
-                    tl.tlog(cam_id, 'RESULT', f"{display_name} unauthorized (inactive) conf={confidence}")
-                    return {"name": display_name, "status": "unauthorized", "confidence": confidence}
-                now_str = datetime.now().strftime("%H:%M")
-                start = _time_to_str(rule.get("access_start", "00:00"))
-                end   = _time_to_str(rule.get("access_end",   "23:59"))
-                status = "authorized" if start <= now_str <= end else "unauthorized"
-                tl.tlog(cam_id, 'RESULT', f"{display_name} {status} conf={confidence} (window {start}-{end})")
-                return {"name": display_name, "status": status, "confidence": confidence}
-
-        # 🎛 TUNING: ผลสุดท้าย (path ปกติ)
-        tl.tlog(cam_id, 'RESULT', f"{best_folder} authorized conf={confidence}")
-        return {"name": best_folder, "status": "authorized", "confidence": confidence}
+        return _named_result(best_folder, round(1.0 - best_dist, 2), access_rules, cam_id)
 
     except Exception as e:
         duration = time.time() - t0

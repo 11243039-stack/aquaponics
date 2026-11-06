@@ -15,6 +15,21 @@ ROOT = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, ROOT)
 os.chdir(ROOT)
 
+import logging  # noqa: E402
+
+from detection import log_utils as _lu  # noqa: E402
+
+for _lg in (_lu.detailed_logger, _lu.event_logger):   # --smoke used to leave "DOOR SHADOW: started" in detailed_log.txt
+    for _h in list(_lg.handlers):
+        _lg.removeHandler(_h)
+    _lg.addHandler(logging.NullHandler())
+
+from detection import tuning_log as _tl  # noqa: E402
+
+for _h in list(_tl._logger.handlers):               # nor into detection/tuning_log.txt
+    _tl._logger.removeHandler(_h)
+_tl._logger.addHandler(logging.NullHandler())
+
 from access_control import door_logic as dl  # noqa: E402
 from access_control import config as acfg  # noqa: E402
 
@@ -418,6 +433,20 @@ g = opening(at(18, 0), [dict(tid=53, ident="std002"), dict(tid=54, face=FACE_C)]
 check("GUEST: 18:00 with a member → 訪客 + Telegram '與 std002'",
       len(g) == 1 and g[0].endswith("notify yes (訪客 outside 08:00–17:00)")
       and NOTES and NOTES[0][0] == "👤 訪客進入實驗室\n🕐 18:00:00\n👥 與 std002", str(NOTES))
+dl.display_name_fn = lambda f: {"std002": "jiabao", "std2": "TT"}.get(f, f)    # SHOW_DISPLAY_NAMES (2026-11-06)
+guests_fresh(); dl.live_inside_fn = lambda: ["std2"]
+g = opening(at(20, 0), [dict(tid=56, ident="std002"), dict(tid=57, face=FACE_C)])
+dl.live_inside_fn = None
+check("display names: Telegram '與 jiabao', web 'with' = ['jiabao'], the GUEST log line keeps the folder",
+      NOTES and NOTES[0][0] == "👤 訪客進入實驗室\n🕐 20:00:00\n👥 與 jiabao"
+      and dl.guests_today()[0]['with'] == ["jiabao"] and g and g[0].startswith("came in with std002"),
+      str(NOTES) + str(g))
+guests_fresh(); dl.live_inside_fn = lambda: ["std2", "std002"]
+opening(at(21, 0), [dict(tid=58, face=FACE_C)])
+dl.live_inside_fn = None
+check("display names: 'jiabao、TT 在室內' when they were already inside",
+      NOTES and NOTES[0][0].endswith("👥 jiabao、TT 在室內"), str(NOTES))
+dl.display_name_fn = None
 _notify = acfg.SHADOW_GUEST_NOTIFY
 acfg.SHADOW_GUEST_NOTIFY = False
 guests_fresh(); g = opening(at(15, 0), [dict(tid=55, face=FACE_B)])

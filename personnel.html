@@ -445,7 +445,7 @@
                     ? `<div class="relative inline-block">
                          <img src="/api/personnel/${p.id}/photo?t=${Date.now()}"
                               class="w-10 h-10 rounded-full object-cover border-2 border-white shadow-sm"
-                              onerror="this.replaceWith(initialsEl('${p.name}'))">
+                              data-name="${escHtml(p.name)}" onerror="this.replaceWith(initialsEl(this.dataset.name))">
                          ${photoCount > 1 ? `<span class="absolute -bottom-1 -right-1 bg-cyan-600 text-white text-[9px] rounded-full w-4 h-4 flex items-center justify-center font-bold shadow">${photoCount}</span>` : ''}
                        </div>`
                     : initialsEl(p.name).outerHTML;
@@ -455,7 +455,7 @@
                     : `<span class="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-red-100 border border-red-200 text-red-600">✗ 停用</span>`;
 
                 return `<tr class="border-t border-slate-100 hover:bg-cyan-50/40 transition-colors"
-                            data-search="${p.name.toLowerCase()} ${(p.employee_id||'').toLowerCase()}">
+                            data-search="${escHtml(p.name.toLowerCase() + ' ' + (p.employee_id || '').toLowerCase())}">
                     <td class="px-3 sm:px-5 py-3">${avatar}</td>
                     <td class="px-3 sm:px-5 py-3 font-semibold text-slate-800 text-xs sm:text-sm">${escHtml(p.name)}</td>
                     <td class="px-3 sm:px-5 py-3 text-slate-500 hidden sm:table-cell">${escHtml(p.employee_id || '—')}</td>
@@ -463,7 +463,7 @@
                     <td class="px-3 sm:px-5 py-3 text-slate-600 hidden md:table-cell">
                         <span class="flex items-center gap-1.5">
                             <i class="fas fa-clock text-cyan-500 text-xs"></i>
-                            ${p.access_start} – ${p.access_end}
+                            ${escHtml(p.access_start)} – ${escHtml(p.access_end)}
                         </span>
                     </td>
                     <td class="px-3 sm:px-5 py-3 text-center">${badge}</td>
@@ -477,7 +477,7 @@
                                     class="p-1.5 sm:p-2 rounded-lg hover:bg-amber-100 text-amber-500 hover:text-amber-700 transition-colors">
                                 <i class="fas fa-${p.is_active ? 'ban' : 'circle-check'} text-xs"></i>
                             </button>
-                            <button onclick="openDelModal(${p.id}, '${escHtml(p.name)}')" title="刪除"
+                            <button onclick="openDelModal(${p.id})" title="刪除"
                                     class="p-1.5 sm:p-2 rounded-lg hover:bg-red-100 text-red-400 hover:text-red-600 transition-colors">
                                 <i class="fas fa-trash text-xs"></i>
                             </button>
@@ -530,7 +530,7 @@
                 const cam = f.name.split('_')[0];
                 return `<div class="relative w-16 h-16 sm:w-20 sm:h-20">
                     <img src="${url}" class="w-16 h-16 sm:w-20 sm:h-20 rounded-xl object-cover border-2 border-white shadow-sm">
-                    <span class="absolute bottom-0 left-0 right-0 text-[9px] sm:text-[10px] text-white font-bold text-center bg-black/50 rounded-b-xl py-0.5">${cam}</span>
+                    <span class="absolute bottom-0 left-0 right-0 text-[9px] sm:text-[10px] text-white font-bold text-center bg-black/50 rounded-b-xl py-0.5">${escHtml(cam)}</span>
                     <button type="button" onclick="removeNewPhoto(${i})"
                             class="absolute -top-1.5 -right-1.5 w-4 h-4 sm:w-5 sm:h-5 bg-red-500 hover:bg-red-600 rounded-full text-white text-xs flex items-center justify-center leading-none transition-colors shadow">
                         &times;
@@ -655,9 +655,12 @@
             if (res.ok) loadPersonnel();
         }
 
-        function openDelModal(id, name) {
+        function openDelModal(id) {
+            // the name comes from the loaded list, not from the onclick text: escHtml'd "'" becomes ' again
+            // inside an HTML attribute and could close the JS string (XSS through a personnel name)
+            const p = allPersonnel.find(x => x.id === id);
             delTargetId = id;
-            document.getElementById('del-name').textContent = name;
+            document.getElementById('del-name').textContent = p ? p.name : '';
             document.getElementById('del-modal').classList.remove('hidden');
             document.body.style.overflow = 'hidden';
         }
@@ -800,7 +803,7 @@
                 else if (poseMsg)     msg = poseMsg;
                 else                  msg = `${POSE_STEPS[poseStep].label} ✓ 準備就緒，請拍照`;
 
-                status.innerHTML = `<span class="${ready ? 'text-green-600 font-semibold' : 'text-amber-600'}">${msg}</span>`;
+                status.innerHTML = `<span class="${ready ? 'text-green-600 font-semibold' : 'text-amber-600'}">${escHtml(msg)}</span>`;
                 btn.disabled = !ready;
                 btn.className = ready
                     ? 'flex-1 bg-cyan-600 hover:bg-cyan-700 text-white font-semibold py-2.5 rounded-xl transition-colors text-xs sm:text-sm shadow-sm cursor-pointer'

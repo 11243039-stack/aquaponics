@@ -1,7 +1,9 @@
 """🧪 Door-shadow report — compare the shadow door logic with the live system (and with the team's record).
 
-Reads only log files: detection/door_shadow_log.txt(.YYYY-MM-DD) and system_events.log(.1-.3).
-No cameras, no DB, safe to run while app.py is running.
+Reads log files: detection/door_shadow_log.txt(.YYYY-MM-DD) and system_events.log(.1-.3). No cameras; safe to run
+while app.py is running. Since 2026-11-06 the live lines use display names (TT) while the shadow keeps face folders
+(std2), so it also reads name → folder from authorized_personnel when MySQL is up (read-only; --no-db skips it,
+--alias still works). The "Live door gate" part counts the 🚧 GATE lines (access_control/door_gate.py).
 
   python -X utf8 door_shadow_report.py                       # today
   python -X utf8 door_shadow_report.py --date 2026-10-31
@@ -25,6 +27,14 @@ SHADOW = os.path.join(ROOT, "detection", "door_shadow_log.txt")
 EVENTS = os.path.join(ROOT, "system_events.log")
 LINE = re.compile(r"^(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}) \| (\w+) \| ([^|]*) \| (.*)$")
 LIVE = re.compile(r"^(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}) \| 🚪 (ENTER|EXIT)\s+\| ([^|]+) \| (.*)$")
+GATE = re.compile(r"^(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}) \| 🚧 GATE\s+\| ([^|]+) \| (ENTER|EXIT) \(([^)]*)\)( then)?: (.*)$")
+# how a held / would-be-held EXIT or ENTER ended ("… then: …" lines)
+GATE_ENDS = (("seen again", "seen again → no EXIT"), ("door #", "door opened later"), ("min unseen", "60 min, no door"),
+             ("not checked any more", "monitor went down"), ("superseded", "superseded"),
+             ("EXIT by the old rule", "old rule EXITed first → never entered"),
+             ("stale EXIT after the hold", "stale EXIT after the hold"), ("stale EXIT", "stale EXIT → never entered"),
+             ("ENTER via", "inside camera saw them"), ("entered via", "inside camera saw them"),
+             ("no ENTER", "corridor → no ENTER"))
 
 
 def _ts(s):
@@ -57,6 +67,60 @@ def read_live(date):
         except OSError:
             pass
     return sorted(set(rows))
+
+
+def read_gate(date):
+    """🚧 GATE lines → [(ts, who, event, path, is_then, text)]."""
+    rows = []
+    for path in sorted(glob.glob(EVENTS + "*")):
+        try:
+            with open(path, encoding="utf-8", errors="replace") as f:
+                for ln in f:
+                    m = GATE.match(ln.rstrip("\n"))
+                    if m and m.group(1).startswith(date):
+                        rows.append((_ts(m.group(1)), m.group(2).strip(), m.group(3), m.group(4), bool(m.group(5)),
+                                     m.group(6)))
+        except OSError:
+            pass
+    return sorted(set(rows))
+
+
+def db_aliases():
+    """display name → face folder from authorized_personnel ({} when the DB is not reachable)."""
+    try:
+        import sys
+        sys.path.insert(0, ROOT)
+        from db.connection import get_db_connection
+        conn = get_db_connection()
+        try:
+            with conn.cursor() as cur:
+                cur.execute("SELECT name, face_folder FROM authorized_personnel")
+                return {r["name"].strip().lower(): r["face_folder"] for r in cur.fetchall() if r.get("name")}
+        finally:
+            conn.close()
+    except Exception:
+        return {}
+
+
+def gate_report(gate):
+    print("\n── Live door gate (🚧 GATE lines — LIVE_EXIT_NEEDS_DOOR / LIVE_ENTER_NEEDS_DOOR)")
+    for ev in ("EXIT", "ENTER"):
+        verdicts = [g for g in gate if g[2] == ev and not g[4]]
+        if not verdicts:
+            print(f"  {ev:5}: no lines")
+            continue
+        tags = Counter(g[5].split(" — ")[0] for g in verdicts)
+        paths = Counter(g[3] for g in verdicts if g[5].startswith(("would hold", "HELD")))
+        print(f"  {ev:5}: {len(verdicts)} verdicts — " + ", ".join(f"{t} {n}" for t, n in tags.most_common())
+              + (f"  (held / would hold by path: {dict(paths)})" if paths else ""))
+        ends = Counter(next((label for key, label in GATE_ENDS if key in g[5]), "other")
+                       for g in gate if g[2] == ev and g[4])
+        if ends:
+            print("         how they ended: " + ", ".join(f"{label} {n}" for label, n in ends.most_common()))
+        late = sorted(int(m.group(1)) for g in gate if g[2] == ev and g[4]
+                      for m in [re.search(r"(?:EXIT|ENTER) (\d+)s after the old rule's", g[5])] if m)
+        if late:
+            print(f"         {ev} later than the old rule: median {late[len(late) // 2]}s, max {late[-1]}s")
 
 
 def rule_of(detail):
@@ -111,17 +175,24 @@ def main():
     ap.add_argument("--window", type=int, default=120)
     ap.add_argument("--alias", action="append", default=[], help="name=folder, e.g. jiabao=std002")
     ap.add_argument("--person")
+    ap.add_argument("--no-db", action="store_true", help="do not read display names from MySQL")
     a = ap.parse_args()
-    aliases = {k.strip().lower(): v.strip() for k, v in (x.split("=", 1) for x in a.alias if "=" in x)}
+    aliases = {} if a.no_db else db_aliases()
+    aliases.update({k.strip().lower(): v.strip() for k, v in (x.split("=", 1) for x in a.alias if "=" in x)})
+
+    def norm(who):
+        return aliases.get(who.lower(), who)
 
     sh = read_shadow(a.date)
-    lv = read_live(a.date)
+    lv = [(ts, k, norm(who), d) for ts, k, who, d in read_live(a.date)]
+    gate = [(ts, norm(who), ev, path, then, text) for ts, who, ev, path, then, text in read_gate(a.date)]
     if a.person:
-        p = aliases.get(a.person.lower(), a.person).lower()
+        p = norm(a.person).lower()
         sh = [r for r in sh if r[2].lower() == p
               or r[1] in ("DOOR", "EPISODE", "DOORREF", "DOORSCORE", "STATE", "COUNT",
                           "GUEST", "GUESTOUT", "GUESTBACK", "GUESTHINT")]
         lv = [r for r in lv if r[2].lower() == p]
+        gate = [g for g in gate if g[1].lower() == p]
     print(f"══ Door shadow report {a.date} ══  (shadow lines {len(sh)}, live ENTER/EXIT {len(lv)})\n")
 
     kinds = Counter(r[1] for r in sh)
@@ -152,6 +223,8 @@ def main():
     for k in ("ENTER", "EXIT"):
         c = Counter(r[3].split(":")[0] for r in lv if r[1] == k)
         print(f"  {k:8} {sum(c.values()):3}  " + ", ".join(f"{x}: {n}" for x, n in c.most_common()))
+    if gate:
+        gate_report(gate)
 
     reads = Counter((r[2], r[3].split(" ")[0]) for r in sh if r[1] == "READ")
     if reads:

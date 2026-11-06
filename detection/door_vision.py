@@ -13,6 +13,8 @@ Feeds access_control/door_logic.py; nothing here changes a live decision.
    matches gets its reference re-learned; both views changed while the door counts as shut → both
    re-learned; "open" for DOOR_STUCK_OPEN_SEC with still views = stale references → re-learned and the
    door counts as shut (door_logic too, _forward). Every change saves a snapshot in detection/door_debug/.
+   The openings and the monitor's health also go to access_control/door_gate.py, which the LIVE ENTER/EXIT
+   rules ask "did the door really open?" (2026-11-06, flags LIVE_EXIT_NEEDS_DOOR / LIVE_ENTER_NEEDS_DOOR).
 
 2. Shadow face reader (_Reader). Its own face reads on cams 1-3 from the frames surv_detect_loop
    already decoded (submit_surv), with
@@ -52,7 +54,9 @@ from datetime import datetime
 import cv2
 import numpy as np
 
+from access_control import door_gate
 from access_control import door_logic as dl
+from access_control import rules
 from . import capture
 from . import config as cfg
 from . import events
@@ -797,16 +801,30 @@ def _purge_debug():
 
 
 def _forward(kind, cams, info, now, snap):
-    """Door-monitor event → door_logic. 'stuck' ends the opening too: the monitor now counts the door as
-    shut, so door_logic must as well (until 2026-10-31 it kept the door 'open' until the next real opening —
-    10-30 22:57 → 10-31 06:37 — and meanwhile no 攝影機 2/4 sighting counted as inside)."""
+    """Door-monitor event → door_logic and the live door gate (access_control/door_gate.py). 'stuck' ends the
+    opening too: the monitor now counts the door as shut, so door_logic must as well (until 2026-10-31 it kept
+    the door 'open' until the next real opening — 10-30 22:57 → 10-31 06:37 — and meanwhile no 攝影機 2/4
+    sighting counted as inside)."""
     if kind in ('open', 'close'):
         dl.on_door(kind == 'open', now, f"| {info} | {snap}")
+        door_gate.on_door(kind == 'open', now, dl.snapshot()['episode'])
         return
     dl.log("DOORREF", "+".join(WEB.get(c, str(c)) for c in cams), f"{kind}: {info} | {snap}", now)
     if kind == 'stuck':
         dl.on_door(False, now, f"| assumed closed: open {cfg.DOOR_STUCK_OPEN_SEC}s with still views, "
                                f"references re-learned | {snap}")
+        door_gate.on_door(False, now)
+
+
+def _gate_heartbeat(now):
+    """Door-monitor health → door_gate: the live gate trusts "no opening" only while references are learned and
+    BOTH door cameras deliver frames (one camera out could hide an opening → the old rule decides)."""
+    if _monitor.state not in ('open', 'closed'):
+        door_gate.heartbeat(now, False, "door references not learned yet")
+        return
+    missing = [c for c in _monitor.cams if _monitor.status[c] == 'nodata']
+    door_gate.heartbeat(now, not missing,
+                        "no frames from " + ", ".join(WEB.get(c, str(c)) for c in missing) if missing else "")
 
 
 def _door_loop():
@@ -831,6 +849,7 @@ def _door_loop():
                 masks[c] = box_mask(lb[1], lb[2], lb[3]) if lb else None
             for kind, cams, info in _monitor.step(t0, frames, masks):
                 _forward(kind, cams, info, t0, _save_debug(kind, t0, frames))
+            _gate_heartbeat(t0)
             if t0 - last_score >= 300:
                 last_score = t0
                 dl.log("DOORSCORE", "-", f"state {_monitor.state} | {_monitor.describe()}", t0)
@@ -854,6 +873,7 @@ def start():
         _started[0] = True
         dl.photo_saver, dl.notify_fn, dl.guest_store = _save_guest_photo, _notify_guest, _save_guests
         dl.live_tracks_fn, dl.live_inside_fn = _live_tracks, _live_inside
+        dl.display_name_fn = rules.display_name if dl.cfg.SHOW_DISPLAY_NAMES else None
         _load_guests()
         threading.Thread(target=_reader_loop, name="door_shadow_reader", daemon=True).start()
         threading.Thread(target=_door_loop, name="door_shadow_door", daemon=True).start()

@@ -317,10 +317,12 @@
                 const data = await res.json();
 
                 if (res.ok) {
-                    successBox.innerText = '註冊成功！即將跳轉至登入頁面...';
+                    // logged-in member adding an account → back to the dashboard (still logged in as themselves)
+                    const next = data.next === '/' ? '/' : '/login';
+                    successBox.innerText = next === '/' ? '帳號已建立！即將返回首頁...' : '註冊成功！即將跳轉至登入頁面...';
                     successBox.style.display = 'block';
                     document.getElementById('register-form').reset();
-                    setTimeout(() => { window.location.href = '/login'; }, 1500);
+                    setTimeout(() => { window.location.href = next; }, 1500);
                 } else {
                     errorBox.innerText = data.error || '註冊失敗，請稍後再試';
                     errorBox.style.display = 'block';

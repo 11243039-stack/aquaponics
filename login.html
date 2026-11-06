@@ -246,10 +246,13 @@
                 <button type="submit" class="btn-primary mt-2" id="login-btn">登入</button>
             </form>
 
-            <!-- Register link -->
-            <p class="text-center text-sm text-slate-500 mt-6">
+            <!-- Register link: only while sign-up without login is open (fresh install); otherwise a member adds you -->
+            <p id="register-link" class="text-center text-sm text-slate-500 mt-6" style="display:none">
                 還沒有帳號？
                 <a href="/register" class="text-blue-600 font-semibold hover:underline">立即註冊</a>
+            </p>
+            <p id="register-note" class="text-center text-sm text-slate-500 mt-6">
+                還沒有帳號？請已登入的成員在首頁「新增帳號」為你建立
             </p>
 
         </div>
@@ -290,6 +293,14 @@
                 btn.innerText = '登入';
             }
         }
+
+        // sign-up without login is open only on a fresh install (no accounts yet) — /api/register/open
+        fetch('/api/register/open').then(r => r.json()).then(d => {
+            if (d.open) {
+                document.getElementById('register-link').style.display = '';
+                document.getElementById('register-note').style.display = 'none';
+            }
+        }).catch(() => {});
     </script>
 </body>
 

@@ -10,7 +10,8 @@ from ultralytics import YOLO
 from access_control import config as acc_cfg
 from access_control import notifications
 from access_control.notifications import _do_notify_unknown_left
-from access_control.rules import _ensure_access_rules, access_rules_cache
+from access_control import rules
+from access_control.rules import _ensure_access_rules
 from access_control.state import (
     update_occupancy_last_seen,
     update_sighting,
@@ -45,6 +46,21 @@ last_detection_timestamp = "-"
 # ส่วน yolo / face_recognition loops อ่านค่า global นี้ซึ่งเป็น False ตลอด
 # (zones.json ยังไม่มีโซน "yolo" → YOLO cam จึง mark last_door_seen ไม่ได้ — เป็น data limitation ไม่ใช่ false-exit)
 current_frame_in_door = False
+
+
+def _rules():
+    """Personnel rules for recognize_face — read live from the rules module. Until 2026-11-06 this file imported
+    access_rules_cache by value, which stays [] after every refresh: names were face folders (std2, not TT) and
+    access windows were never checked. SHOW_DISPLAY_NAMES / ENFORCE_ACCESS_WINDOWS off = [] as before."""
+    return rules.access_rules_cache if (acc_cfg.SHOW_DISPLAY_NAMES or acc_cfg.ENFORCE_ACCESS_WINDOWS) else []
+
+
+def _folder_of(result, name):
+    """Face folder of an identified result: recognize_face returns it since 2026-11-06; reverse lookup by name
+    (folder = name with [] rules) for anything older."""
+    return result.get("face_folder") or next(
+        (r["face_folder"] for r in rules.access_rules_cache if r["name"] == name), name)
+
 
 # Face recognition globals
 face_results             = {}
@@ -344,11 +360,7 @@ def yolo_capture_loop():
                                 stale_only.setdefault(r_name, tid)
                                 if cfg.YOLO_SIGHTING_CURRENT_ONLY:
                                     continue
-                            folder = next(
-                                (rule["face_folder"] for rule in access_rules_cache
-                                 if rule["name"] == r_name),
-                                r_name
-                            )
+                            folder = _folder_of(r, r_name)
                             update_sighting(folder, r_name, 'yolo',
                                             confidence=r.get("confidence", 0.0),
                                             in_door=current_frame_in_door)
@@ -525,7 +537,7 @@ def face_recognition_loop():
                             f"tid={tid} crop={face_img.shape[1]}x{face_img.shape[0]}px source=current")
 
                     # Try recognize on the current crop
-                    result = recognize_face(face_img, access_rules_cache, cam_id=0)
+                    result = recognize_face(face_img, _rules(), cam_id=0)
                     name   = result.get("name")
                     status = result.get("status", "unknown")
 
@@ -536,10 +548,7 @@ def face_recognition_loop():
                         track_first_seen.pop(tid, None)   # cancel pending unknown alert
                         elog(f"👁  YOLO | {name} ({status}) conf={result.get('confidence',0):.2f}")
                         # Feed into state machine
-                        folder = next(
-                            (r["face_folder"] for r in access_rules_cache if r["name"] == name),
-                            name,
-                        )
+                        folder = _folder_of(result, name)
                         update_sighting(folder, name, 'yolo', confidence=result.get("confidence", 0.0),
                                                     in_door=current_frame_in_door)
                         update_occupancy_last_seen(name)
@@ -554,7 +563,7 @@ def face_recognition_loop():
                         # Try ALL buffered crops — maybe an older frame had a better angle
                         identified = False
                         for idx, old_crop in enumerate(buf):
-                            result2 = recognize_face(old_crop, access_rules_cache, cam_id=0)
+                            result2 = recognize_face(old_crop, _rules(), cam_id=0)
                             name2   = result2.get("name")
                             status2 = result2.get("status", "unknown")
                             if name2 and status2 != "unknown":
@@ -562,10 +571,7 @@ def face_recognition_loop():
                                 track_crop_buffer.pop(tid, None)
                                 track_first_seen.pop(tid, None)  # cancel pending unknown
                                 print(f"✅ TRACK {tid}: identified via buffer[{idx}] as {name2} ({status2})")
-                                folder = next(
-                                    (r["face_folder"] for r in access_rules_cache if r["name"] == name2),
-                                    name2,
-                                )
+                                folder = _folder_of(result2, name2)
                                 update_sighting(folder, name2, 'yolo', confidence=result2.get("confidence", 0.0),
                                                     in_door=current_frame_in_door)
                                 update_occupancy_last_seen(name2)
@@ -621,10 +627,7 @@ def _feed_surv_sighting(cam_id, name, result, in_door_flag, in_exit_flag, rec_im
     CAM1_SEEN_AS_DOOR, cam3 still passes no exit-zone flag.
     """
     status = result.get("status")
-    face_folder = next(
-        (r["face_folder"] for r in access_rules_cache if r["name"] == name),
-        name,
-    )
+    face_folder = _folder_of(result, name)
     conf = result.get("confidence", 0.0)
     print(f"👁️  CAM{cam_id} sees {name} ({status}) conf={conf:.2f} → calling update_sighting")
 
@@ -1005,7 +1008,7 @@ def surv_detect_loop(cam_id):
                 tl.tlog(cam_id, 'FACETRY',
                         f"tid={tid} crop={face_img.shape[1]}x{face_img.shape[0]}px source={rec_source}")
 
-                result = recognize_face(face_img, access_rules_cache, cam_id=cam_id)
+                result = recognize_face(face_img, _rules(), cam_id=cam_id)
                 r_name   = result.get("name")
                 r_status = result.get("status", "unknown")
                 if not (r_name and r_status != "unknown"):
@@ -1034,7 +1037,7 @@ def surv_detect_loop(cam_id):
 
                     # Retry all buffered crops
                     for idx, old_crop in enumerate(buf):
-                        result2 = recognize_face(old_crop, access_rules_cache, cam_id=cam_id)
+                        result2 = recognize_face(old_crop, _rules(), cam_id=cam_id)
                         last_face_result = result2  # update with latest attempt
                         n2 = result2.get("name")
                         s2 = result2.get("status", "unknown")
@@ -1063,18 +1066,19 @@ def surv_detect_loop(cam_id):
                                     f"votes={surv_vote_counts[candidate]}/{vote_thresh}")
                             if surv_vote_counts[candidate] >= vote_thresh:
                                 rule_vote = next(
-                                    (r for r in access_rules_cache if r.get("face_folder") == candidate),
+                                    (r for r in _rules() if r.get("face_folder") == candidate),
                                     None
                                 )
                                 forced_name = rule_vote.get("name", candidate) if rule_vote else candidate
-                                if rule_vote:
+                                if rule_vote and acc_cfg.ENFORCE_ACCESS_WINDOWS:
                                     now_s = datetime.now().strftime("%H:%M")
                                     start = rule_vote.get("access_start", "00:00")
                                     end = rule_vote.get("access_end", "23:59")
                                     forced_status = "authorized" if start <= now_s <= end else "unauthorized"
                                 else:
                                     forced_status = "authorized"
-                                surv_track_ident[tid] = {"name": forced_name, "status": forced_status, "confidence": cand_conf}
+                                surv_track_ident[tid] = {"name": forced_name, "face_folder": candidate,
+                                                         "status": forced_status, "confidence": cand_conf}
                                 identified_any = True
                                 final_result = surv_track_ident[tid]
                                 surv_vote_counts.clear()

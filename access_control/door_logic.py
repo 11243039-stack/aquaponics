@@ -113,10 +113,19 @@ notify_fn = None        # fn(text, photo path or None) → Telegram (SHADOW_GUES
 live_tracks_fn = None   # fn(cam) → summaries of that camera's tracks still alive
 live_inside_fn = None   # fn() → face folders the LIVE system has inside (person_state)
 guest_store = None      # fn(dict) → persist today's guests (door_vision: detection/guests_today.json)
+display_name_fn = None  # fn(face folder) → name for people (std2 → TT) in the guest Telegram / web list; None = folder
 
 
 def _fmt(ts):
     return datetime.fromtimestamp(ts).strftime("%H:%M:%S") if ts else "-"
+
+
+def _dn(folder):
+    """Name for people (Telegram, web); log lines keep the face folder."""
+    try:
+        return display_name_fn(folder) if display_name_fn is not None else folder
+    except Exception:
+        return folder
 
 
 def log(kind, who, detail, ts=None):
@@ -820,7 +829,8 @@ def _guest_notify(visits, label, why, ts, now):
         text = (f"⚠️ 發現陌生人進入實驗室！{f'（{k} 人）' if k > 1 else ''}\n🕐 {when}\n"
                 f"沒有成員同行，室內也沒有成員")
     else:
-        who = why.replace("came in with ", "與 ").replace(" inside", " 在室內")
+        names = "、".join(_dn(f) for f in visits[0][1]['with'])
+        who = f"與 {names}" if why.startswith("came in with") else f"{names} 在室內"
         text = f"👤 訪客進入實驗室{f'（{k} 人）' if k > 1 else ''}\n🕐 {when}\n👥 {who}"
     photo = next((v['photo'] for _, v in due if v['photo'] not in (None, "-")), None)
     try:
@@ -936,7 +946,7 @@ def load_guests(data, now=None):
 def guests_today():
     """Today's visits for the web (app.py /api/guests/today), newest first."""
     with _lock:
-        return [{'person': v['person'], 'label': v['label'], 'why': v['why'], 'with': v['with'],
+        return [{'person': v['person'], 'label': v['label'], 'why': v['why'], 'with': [_dn(f) for f in v['with']],
                  'in': _fmt(v['in_ts']), 'out': _fmt(v['out_ts']) if v['out_ts'] else None,
                  'out_est': v['out_est'], 'inside': not v['out_ts'],
                  'photo': os.path.basename(v['photo']) if v['photo'] not in (None, "-") else None}

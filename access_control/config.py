@@ -43,6 +43,30 @@ PENDING_ENTER  = False  # Phase 3 (PENDING ENTER): not implemented — placehold
 # True = only a track still unidentified after UNKNOWN_DEFER_SEC (a real stranger) blocks.
 CAM1_BLOCK_PERSISTENT_UNKNOWN_ONLY = False
 
+# ── Live door gate (2026-11-06, access_control/door_gate.py) ──
+# The live rules ask the door monitor (detection/door_vision.py) whether the door really opened. Replay 10-31..11-05:
+# of 145 live EXITs only 33 had a door opening ≤ 120 s before, of 106 "cam2 solo" ENTERs only 19 had one within ±60 s
+# — the rest were people sitting unseen for 30 s (EXIT) and people in the corridor outside (ENTER).
+# False = log-only: every live EXIT and every gated ENTER gets a "🚧 GATE | name | …" line in system_events.log
+# (ok / would hold / not checked), and a "would hold" is followed until it is clear what enforcing would have done
+# ("… then: …"). The gate needs a healthy door monitor since the reference time, else the old rule decides.
+LIVE_EXIT_NEEDS_DOOR  = False  # G1: an EXIT (door / exit-zone / absence paths, stale cleanup) only after a door opening
+                               #     since the last INSIDE sighting (攝影機 2 / 4 / 1); stale cleanup without one waits
+                               #     LIVE_GATE_NO_DOOR_STALE_SEC unseen (silent EXIT, like the desk timeout)
+LIVE_ENTER_NEEDS_DOOR = False  # G2: an ENTER resting on 攝影機 3 alone (cam2 solo, cam1+cam2 cross) only with a door
+                               #     opening at / after that read; cam1 solo (攝影機 2) and yolo solo are inside cameras
+LIVE_GATE_TOL_SEC     = 5      # slack between sighting times (stamped after face-rec) and door samples
+LIVE_GATE_NO_DOOR_STALE_SEC = 3600  # G1: no door opening → "left" only after N s with no camera seeing them
+LIVE_GATE_FOLLOW_SEC  = 60     # G2: an ENTER hold ends ("no ENTER") once 攝影機 3 has not seen them for N s
+
+# ── Names (2026-11-06, user OK) ──
+# detector.py / notifications.py imported access_rules_cache by value (fc52ca9 module split), so they always saw []:
+# every name was the face folder (std2 instead of TT) and the per-person access windows were never checked.
+SHOW_DISPLAY_NAMES     = True   # authorized_personnel.name on the web / Telegram / logs; False = folder names (old)
+ENFORCE_ACCESS_WINDOWS = False  # access_start–access_end + is_active → "unauthorized" + 🚨 Telegram. False = everyone
+                                # authorized (as before, a 🧪 line says who would not be): the DB windows are not right
+                                # yet (std2 08:00–17:00 would be flagged every evening)
+
 CAM_LABELS = {1: "入口", 2: "室內", 3: "出口", 'yolo': "全景"}
 
 # ── Door-zone substitutes (cameras that can't use zones.json polygons) ──

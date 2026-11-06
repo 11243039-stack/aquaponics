@@ -30,6 +30,7 @@ from access_control import door_logic
 from access_control import state as st
 from access_control import state_machine
 from access_control.notifications import send_telegram_notification
+from access_control import rules as acc_rules
 from access_control.rules import _ts_fmt, _ensure_access_rules, invalidate_rules_cache
 
 app = Flask(__name__)
@@ -152,6 +153,8 @@ def reset_room_state():
             state['entered_at_timestamp'] = None
             state['exit_pending']    = False
             state['exit_started_at'] = 0
+            state.pop('gate_exit', None)     # door-gate holds / log-only follows (state_machine.py)
+            state.pop('gate_enter', None)
             for k in state.get('last_seen', {}):
                 state['last_seen'][k] = 0
     with st.occupancy_lock:
@@ -258,7 +261,12 @@ def get_room_history():
 
         where_parts = ["e.event_type = 'ENTER'"]
         params      = []
-        if search:
+        if search and acfg.SHOW_DISPLAY_NAMES:
+            # rows before 2026-11-06 hold the folder name (std2) → also match the person's current name (TT)
+            where_parts.append("(e.person_name LIKE %s OR e.face_folder IN "
+                               "(SELECT face_folder FROM authorized_personnel WHERE name LIKE %s))")
+            params += [f'%{search}%', f'%{search}%']
+        elif search:
             where_parts.append("e.person_name LIKE %s")
             params.append(f'%{search}%')
         if date_from:
@@ -305,9 +313,15 @@ def get_room_history():
                 LIMIT %s OFFSET %s
             """, params + [per_page, offset])
             rows = cur.fetchall()
+            names = {}
+            if acfg.SHOW_DISPLAY_NAMES:
+                _ensure_access_rules()
+                names = {r["face_folder"]: r["name"] for r in acc_rules.access_rules_cache}
             for r in rows:
                 fn = r.get("image_filename")
                 r["image_url"] = f"/detection-image/{fn}" if fn else None
+                # the person's current name for every row (older rows were written with the folder name)
+                r["person_name"] = names.get(r.get("face_folder"), r["person_name"])
 
         return jsonify({
             'records':     rows,
@@ -895,22 +909,69 @@ def login_page():
     return send_file('login.html')
 
 
+# 2026-11-06 (user OK): anyone who could reach the page could make an account, and every account has full rights
+# (cameras, delete personnel, room reset, Telegram). Now only a logged-in user can add an account — or anyone while
+# the users table is still empty (first run). True = the old open sign-up.
+ALLOW_PUBLIC_REGISTER = False
+USERNAME_RE = re.compile(r'[^\x00-\x1f\x7f|<>]{3,32}')   # the name goes into system_events.log: no line breaks / "|"
+
+
+def _register_open():
+    """Sign-up without login: allowed only by the flag or on a fresh install (no users yet)."""
+    if ALLOW_PUBLIC_REGISTER:
+        return True
+    conn = get_db_connection()
+    try:
+        with conn.cursor() as cur:
+            cur.execute("SELECT COUNT(*) AS n FROM users")
+            return cur.fetchone()['n'] == 0
+    finally:
+        conn.close()
+
+
 @app.route('/register')
 def register_page():
-    if 'user_id' in session:
-        return redirect('/')
+    # a logged-in user may add an account for someone else; without login only while sign-up is open
+    if 'user_id' not in session:
+        try:
+            is_open = _register_open()
+        except Exception:
+            is_open = False
+        if not is_open:
+            return redirect('/login')
     return send_file('register.html')
+
+
+@app.route('/api/register/open')
+def api_register_open():
+    """login.html shows its 立即註冊 link only when sign-up without login is possible."""
+    try:
+        return jsonify({'open': _register_open()})
+    except Exception:
+        return jsonify({'open': False})
 
 
 @app.route('/api/register', methods=['POST'])
 def api_register():
-    data = request.get_json()
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        data = {}
+    logged_in = 'user_id' in session
+    by = (session.get('username') or f"user #{session['user_id']}") if logged_in else None
+    try:
+        if not logged_in and not _register_open():
+            return jsonify({'error': '只有已登入的成員可以新增帳號'}), 403
+    except Exception as e:
+        print(f"❌ AUTH: 註冊失敗 - {e}")
+        return jsonify({'error': '伺服器錯誤，請稍後再試'}), 500
     username = (data.get('username') or '').strip()
     password = (data.get('password') or '').strip()
     if not username or not password:
         return jsonify({'error': '請填寫所有欄位'}), 400
     if len(username) < 3:
         return jsonify({'error': '帳號至少需要 3 個字元'}), 400
+    if not USERNAME_RE.fullmatch(username):
+        return jsonify({'error': '帳號需 3–32 個字元，不能包含 | < > 或換行'}), 400
     if len(password) < 6:
         return jsonify({'error': '密碼至少需要 6 個字元'}), 400
     connection = get_db_connection()
@@ -923,7 +984,9 @@ def api_register():
             cursor.execute("INSERT INTO users (username, password_hash) VALUES (%s, %s)", (username, pw_hash))
             connection.commit()
         print(f"✅ AUTH: 新用戶註冊 - {username}")
-        return jsonify({'message': '註冊成功'})
+        elog(f"👤 AUTH | account {username} created by {by or 'sign-up (no login)'}")
+        # the creator stays logged in as themselves; a new sign-up goes on to the login page
+        return jsonify({'message': '註冊成功', 'next': '/' if logged_in else '/login'})
     except Exception as e:
         print(f"❌ AUTH: 註冊失敗 - {e}")
         return jsonify({'error': '伺服器錯誤，請稍後再試'}), 500

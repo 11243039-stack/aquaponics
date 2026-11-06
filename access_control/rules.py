@@ -3,6 +3,7 @@ import time
 from db.connection import get_db_connection
 from detection.log_utils import dprint, dprint_on_change, log_error
 
+# Re-bound (not mutated) on every refresh → other modules must read rules.access_rules_cache, never a copy
 access_rules_cache        = []
 access_rules_cache_time   = 0.0
 
@@ -59,6 +60,13 @@ def _ensure_access_rules():
                 conn.close()
             except Exception:
                 pass
+
+
+def display_name(face_folder):
+    """authorized_personnel.name for a face folder (std2 → TT); the folder itself when unknown or the cache is
+    still empty. Read through this module: access_rules_cache is re-bound on every refresh, so a
+    `from access_control.rules import access_rules_cache` copy stays [] forever (the fc52ca9 bug)."""
+    return next((r["name"] for r in access_rules_cache if r.get("face_folder") == face_folder), face_folder)
 
 
 def invalidate_rules_cache():

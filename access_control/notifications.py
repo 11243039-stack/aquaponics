@@ -8,8 +8,8 @@ from db.repos import log_room_event
 from detection.config import ACTIVE_START, ACTIVE_END, CHAT_ID, TELEGRAM_TOKEN
 from detection.log_utils import elog, log_error
 from . import config as cfg
+from . import rules
 from .config import CAM_LABELS, ENTER_NOTIFY_COOLDOWN
-from .rules import access_rules_cache
 
 last_telegram_sent = 0
 telegram_thread_pool = []
@@ -184,11 +184,12 @@ def _do_notify_enter(name, face_folder, cam_id=1):
     ts  = datetime.now().strftime("%Y/%m/%d %H:%M:%S")
     now_str = datetime.now().strftime("%H:%M")
 
-    # Check authorization status
+    # Check authorization status — only with ENFORCE_ACCESS_WINDOWS (2026-11-06). The old by-value import of
+    # access_rules_cache was always [] → everyone was authorized; that stays so until the DB windows are right.
     rule = next(
-        (r for r in access_rules_cache if r.get("face_folder") == face_folder),
+        (r for r in rules.access_rules_cache if r.get("face_folder") == face_folder),
         None,
-    )
+    ) if cfg.ENFORCE_ACCESS_WINDOWS else None
     is_active = rule.get("is_active", True) if rule else True
     start = rule.get("access_start", "00:00") if rule else "00:00"
     end   = rule.get("access_end",   "23:59") if rule else "23:59"

@@ -16,6 +16,7 @@ Stack: Flask + OpenCV (MSMF backend at runtime) + Ultralytics YOLOv8n + face emb
 - `detection/config.py` — detect thresholds, buffers, intervals
 - `access_control/state_machine.py` — sole ENTER/EXIT decider (`unified_state_machine`, 1s tick)
 - `access_control/state.py` — `person_state`, `room_occupants`, sightings, stale cleanup
+- `access_control/door_gate.py` — live door gate: did the door really open? (§5, 2026-11-06, log-only)
 - `access_control/config.py` — ENTRY/EXIT windows, cooldowns, `CAM_LABELS`
 - `access_control/notifications.py`, `access_control/rules.py` — Telegram + time-based auth rules
 - `db/connection.py`, `db/repos.py`, `db/schema.py`, `database_setup.sql`
@@ -84,6 +85,16 @@ Three numbering schemes exist. Web labels are offset by one from logical IDs:
 - Actual thresholds (verified 2026-10-01): every solo ENTER rule needs conf ≥ `CAM2_SOLO_CONFIDENCE = 0.55` (not 0.65); cross has no conf test; `cam1_solo` is blocked for 12 s after ANY unidentified track at cam1 (including the entrant's own not-yet-recognized frames). Door-path EXIT fires at `max(door+15, last cam2/3/yolo+30, enter+30)` → typically ~30 s, not 45 s. `EXIT_MAX_WAIT` branch is practically unreachable.
 - Occupancy: `record_entry`/`record_exit` maintain `room_occupants`; `_cleanup_stale_occupants` (300s) is a safety net. It skips anyone whose last camera is yolo (desk), but since 2026-11-05 only until `DESK_STALE_SEC = 3600` (`access_control/config.py`): no camera for 60 min → EXIT (DB row + `🚪 EXIT | name | desk timeout …`, no Telegram). Before, the skip was forever (problem 3): 6 ghosts 10-27..11-05, up to 30 h — on 11-05 a 30-h std2 ghost sat on the web next to a guest. Replay of 10-27..11-05 STATE lines: closes all 6; one case (Std001 10-29, re-seen by a 攝影機 1 face read after 70 min) would have been EXIT + re-ENTER. `0` = old behaviour.
 
+- **Live door gate (2026-11-06, user OK "⭐ ทำเลย"; LOG-ONLY, flags `LIVE_EXIT_NEEDS_DOOR = False`, `LIVE_ENTER_NEEDS_DOOR = False` in `access_control/config.py`).**
+  - **Why.** Replay 10-31..11-05 (live 🚪 lines vs shadow DOOR lines): of 145 live EXITs only 33 had a door opening ≤ 120 s before; of 106 `cam2 solo` ENTERs (攝影機 3 alone) only 19 had one within ±60 s; `cam1 solo` 40 (18), `yolo solo` 6 (5). The rest were people sitting unseen for 30 s (EXIT) and people in the corridor (ENTER) — the 30-s flapping (§11 item 2).
+  - **G1 (EXIT).** Every live EXIT — door path, exit-zone path, absence and absence-timeout paths (one helper `state_machine._execute_exit`, the four copies moved there unchanged) and the 300-s stale cleanup — needs a door opening that started after the person's ENTER and was still open at, or opened after, their last INSIDE sighting (攝影機 2 / 4 / 1; 攝影機 3 looks out). Without one the stale cleanup waits `LIVE_GATE_NO_DOOR_STALE_SEC = 3600` unseen (silent EXIT, like the desk timeout). The desk timeout, startup restore and `/api/room/reset` are not gated. MIN_STAY / desk veto still come first.
+  - **G2 (ENTER).** An ENTER resting on 攝影機 3 alone (`cam2 solo`, `cam1+cam2 cross`) needs a door opening at / after that 攝影機 3 read (±`LIVE_GATE_TOL_SEC = 5`). `cam1 solo` (攝影機 2) and `yolo solo` are inside cameras, not gated.
+  - **Door data.** `door_vision._forward` sends every open / close / stuck to `door_gate.on_door` (with door_logic's episode number), and the door loop sends a heartbeat 4×/s. The gate answers only if the monitor has been healthy without a break since the reference time (references learned, BOTH door cameras delivering frames, heartbeat ≤ 3 s old); otherwise "not checked" → the old rule decides. It never holds anyone on missing data. 10-31..11-05 had no door-camera dropout after start-up.
+  - **Log-only now.** Decisions are byte-for-byte the old ones (`test_live_gate.py` part J: 432 people × 4 ticks against commit 4606f06, 4 monitor/flag set-ups, + stale cleanup). Every live EXIT and every gated ENTER gets `🚧 GATE  | name | EXIT (door path): ok / would hold / not checked — …` in `system_events.log`; a "would hold" is followed until it is clear what enforcing would have done → one `… then: …` line (seen again → no EXIT · door #n → EXIT Ns late · 60 min → silent stale EXIT · corridor → no ENTER · old rule's EXIT first → never entered · monitor went down). `door_shadow_report.py` has a "Live door gate" section counting them.
+  - **Enforced (flag True).** A held EXIT writes one `HELD` line and waits (no Telegram, no DB) for a door opening, or 60 min unseen (stale). Seen again by an inside camera → `then: seen again` and `exit_pending` is cleared (the absence path starts over). A held ENTER waits for the door; `then: … no ENTER` after `LIVE_GATE_FOLLOW_SEC = 60` without 攝影機 3.
+  - **Known gaps.** A real exit through a door the monitor missed (opened only a crack, or propped open since before — the stuck re-learn) waits until the next opening or 60 min. Someone sitting unseen when the door opens for someone else can still be EXITed (much rarer than the 30-s rule). A corridor bystander in 攝影機 3 view when someone else opens the door can still ENTER.
+  - **Enable order.** Run log-only 1–2 days, check the "Live door gate" report (would-hold EXITs that ended "seen again" = fake EXITs avoided; "door #n … EXIT Ns late" = real exits delayed), then G1, then G2 — one flag at a time. B1 (§11) may follow G1: its blocker was the 30-s door rule.
+
 ## 6. INTENDED spec (user) vs gap
 - Intended: last-seen decides (last=cam1 → inside; last=cam2/3/4 → exited); enter sequence `2+3+4 → 1`; exit `2+3+4` together; door-zone + disappearance = exit; walkway pass-through filtered; other-cam-still-sees vetoes EXIT.
 - Gap: no sequence check; zones exist but are log-only / partly used (§7); door-path EXIT is ~30 s but fires on a mere 30 s absence from cam2/3/yolo (see §11 status 2026-10-01); walk-past and identity transfer corrupt state.
@@ -95,6 +106,15 @@ Three numbering schemes exist. Web labels are offset by one from logical IDs:
 
 ## 8. Key tuning knobs
 - `access_control/config.py`: `ENTRY_WINDOW 12`, `CAM2_SOLO_CONFIDENCE 0.55` (all solo rules), `PRESENCE 30`, `EXIT_CONFIRM 15`, `EXIT_MAX_WAIT 30`, `MIN_STAY 30`, `STALE 300`, `DESK_STALE 3600` (2026-11-05, 0 = never), `VOTE_REQUIRED 1 / WINDOW 12`.
+- Door gate (§5, 2026-11-06): `LIVE_EXIT_NEEDS_DOOR` / `LIVE_ENTER_NEEDS_DOOR` (both False = log-only), `LIVE_GATE_TOL_SEC 5`, `LIVE_GATE_NO_DOOR_STALE_SEC 3600`, `LIVE_GATE_FOLLOW_SEC 60`.
+- **Names (2026-11-06, user OK).** `SHOW_DISPLAY_NAMES = True`, `ENFORCE_ACCESS_WINDOWS = False` (`access_control/config.py`).
+  - **The bug.** `detector.py` / `notifications.py` imported `access_rules_cache` by value, so they always saw `[]` (§11 item 6). Every name was the face folder (std2 instead of TT), and the windows were never checked.
+  - **Now.** Both read `rules.access_rules_cache` live. `recognize_face` returns `face_folder` next to the display name, so no name → folder lookup is needed. The web, Telegram, `system_events.log` and new DB rows say TT.
+  - **Old rows.** `/api/room/history` shows each row with the person's current name (rows before this hold folders), and search matches both.
+  - **The guest feature.** Its Telegram and web list map folders through `door_logic.display_name_fn`; its log lines keep folders. `door_shadow_report.py` maps the names back to folders from `authorized_personnel` (`--no-db` skips it).
+  - **Windows stay off.** `ENFORCE_ACCESS_WINDOWS = False` keeps everyone authorized, as before, and writes `🧪 ACCESS TT: outside window 08:00-17:00 — would be unauthorized` to `detailed_log.txt`.
+  - **Before turning windows on.** Fix the DB windows first: std2 08:00–17:00 would get 🚨 every evening.
+  - **A rare edge.** If MySQL is down when app.py starts, names are folders until the cache loads. A person who entered under the folder name then exits under the display name: the DB rows pair by folder and stay fine, but the in-memory `room_occupants` key (unused by the web) is left behind.
 - `PERSON_NOTIFY_COOLDOWN_SEC 600` (`access_control/config.py`, live since 2026-10-27 21:29) affects only Telegram ENTER/EXIT messages, never the decision.
   - **How it behaves.** At most one message per person per 10 minutes; the first goes out at once. ENTER/EXITs during the cooldown are held. When the cooldown ends, only the final one is sent, and only if it differs from the last message sent; it keeps its original time and says how many events were merged.
   - **What it replaces.** While it is on, the old 60-s ENTER debounce is bypassed, because that debounce dropped ENTERs and the final state could then never be sent.
@@ -120,6 +140,22 @@ Three numbering schemes exist. Web labels are offset by one from logical IDs:
   - **Where they are drawn.** `surv_capture_loop` draws on the frame after the raw frame is encoded and stores the result in `surv_view_frames`. `generate_surv_stream` sends that copy and falls back to the raw frame.
   - **What stays raw.** `surv_frames`, which feeds detection, face enrollment and capture-guide, and `latest_raw_frames`, which feeds event captures.
   - **Rollback:** set `SURV_DRAW_BOXES = False`.
+- **Door gate tests.** `python -X utf8 test_live_gate.py` gives 92 checks with no cameras, DB, Telegram or log files.
+  - **What it covers.** The gate logic, both flag settings on scripted scenarios with a fake clock, stale cleanup, and a raising gate (the decision goes ahead).
+  - **Other parts.** door_vision → gate forwarding, and the report parsing the GATE lines.
+  - **Equivalence check.** It also confirms the decisions with the flags off match commit 4606f06.
+- **Names and sign-up tests.** `python -X utf8 test_names_web.py` gives 41 checks.
+  - **What it covers.** `face_utils._named_result`, `rules.display_name`, and detector `_rules` / `_folder_of`.
+  - **Also.** The ENTER Telegram text with windows on / off, and the sign-up routes and room history against a fake DB that records every statement.
+- **Sign-up closed (2026-11-06, user OK).** `ALLOW_PUBLIC_REGISTER = False` (`app.py`).
+  - **Who can add accounts.** `/register` and `/api/register` need a logged-in user. The only exception is the first run, when the `users` table is empty.
+  - **Where to do it.** The index header has a 新增帳號 link (hidden on phone width). The creator stays logged in.
+  - **Login page.** `login.html` shows 立即註冊 only when `/api/register/open` says so.
+  - **Usernames.** New ones must be 3–32 characters, with no `| < >` or control characters.
+  - **Logging.** Every new account is logged as `👤 AUTH | account X created by Y`.
+  - **Still open.** The 7 existing accounts were made while sign-up was open (May–Sept, several look like tests). Every account still has full rights, and MySQL root has no password.
+- **XSS (2026-11-06).** Names and server text that go into `innerHTML` now pass `escHtml` in `index.html`, `personnel.html` and `history.html`.
+  - Personnel and history `onerror` / `onclick` handlers no longer splice a name into JS. They use `data-name` / the loaded list instead: an escaped `'` turns back into `'` inside an attribute.
 - `python check_cameras.py` — list working indices. `python camera_setup.py` — visual STEP1 discover / STEP2 verify role mapping.
 - Camera-logic smoke check (no app/DB needed, `-X utf8` because startup prints emoji): `python -X utf8 -c "import detection.capture as c; print(c.YOLO_CAM_IDX, c.SURV_CAM_IDX)"` → must print `0 {1: 2, 2: 3, 3: 1}`; `python -m py_compile detection/camera_utils.py detection/capture.py detection/detector.py`.
 - `python test_db.py`, `python test_cameras.py`, `python test_face_recog.py`, `python test_face_capture.py`, `python test_telegram_all.py`.
@@ -143,7 +179,7 @@ Three numbering schemes exist. Web labels are offset by one from logical IDs:
   - GUEST photos (the clearest stranger face of each new person) go to `detection/guest_captures/` (kept `GUEST_PHOTO_KEEP_DAYS = 30`, gitignored).
   - Report: `python -X utf8 door_shadow_report.py [--date YYYY-MM-DD] [--truth door_truth.csv --alias jiabao=std002]` reads only log files and is safe while app.py runs. It prints door stats, shadow vs live decisions, reads per camera, door episodes and a per-person timeline.
   - With `--truth` (the team's record, lines `2026-10-31 09:15:20,std002,in`) it prints accuracy = matched / (real events + extra decisions). The enforce target is ≥ 95 %.
-  - Tests: `python -X utf8 test_door_shadow.py [--reader] [--smoke]` (2026-11-05: 170 checks without flags, 178 with `--reader --smoke` while the reader part skips itself; the smoke part stubs the guest Telegram and writes guest files to a temp folder). Covers decision rules with fake time, the door monitor on synthetic frames, the tracker, the 攝影機 2/3 frontal rules and COUNT through a stub reader, and monitor → door_logic forwarding.
+  - Tests: `python -X utf8 test_door_shadow.py [--reader] [--smoke]` (2026-11-06: 172 checks without flags, 180 with `--reader --smoke` while the reader part skips itself; the smoke part stubs the guest Telegram and writes guest files to a temp folder; since 11-06 it no longer writes "DOOR SHADOW: started" into `detailed_log.txt` — the lines 11-05 17:19–23:05 and 11-06 19:57 came from test runs, not app starts). Covers decision rules with fake time, the door monitor on synthetic frames, the tracker, the 攝影機 2/3 frontal rules and COUNT through a stub reader, and monitor → door_logic forwarding.
     - `--reader` adds the real face model on the 2026-10-30 captures; it skips itself once those files are deleted (24 h).
     - `--smoke` runs the real `door_vision.start()` threads with fed frames.
     - The tests remove the log handler, so they write nothing to `door_shadow_log.txt`. The smoke test points `DEBUG_DIR` at a temp folder.
@@ -166,10 +202,10 @@ Three numbering schemes exist. Web labels are offset by one from logical IDs:
 3. Last camera = yolo → no EXIT path ever fires (desk veto, at_desk, stale-cleanup skip) → stuck inside (09-30: std2 `gone=35490s`). **Fixed 2026-11-05:** `DESK_STALE_SEC = 3600` (§5 Occupancy).
 4. yolo `track_identity` is only cleaned while someone is in view → phantom 'yolo' sightings / "yolo solo" ENTER for the previous person.
 5. Only ONE identified person per surveillance camera per cycle reaches `update_sighting` (`final_result`), zone foot-point uses the first box only.
-6. `access_rules_cache` imported by value in `detector.py` / `notifications.py` → always `[]` → `is_active` / access windows never enforced, names = folder names, 🚨 never sent (regression from the fc52ca9 module split). Enabling it with the default 08:00–17:00 windows will flag everyone after 17:00 — fix DB windows first.
+6. `access_rules_cache` imported by value in `detector.py` / `notifications.py` → always `[]` → `is_active` / access windows never enforced, names = folder names, 🚨 never sent (regression from the fc52ca9 module split). Enabling it with the default 08:00–17:00 windows will flag everyone after 17:00 — fix DB windows first. **Fixed 2026-11-06 for names** (`SHOW_DISPLAY_NAMES`); windows still off (`ENFORCE_ACCESS_WINDOWS = False`), §8.
 7. cam1 vote force-accepts `candidate` from below-threshold rejections (stranger → registered person after ~5 frames).
 8. Face size "penalty" RAISES the distance threshold (looser for small faces): 11/55 accepted matches passed only because of it (conf 0.47–0.51).
-9. Security still open: anyone can `/api/register` and every account has full rights (camera feeds, delete personnel, room reset, arbitrary Telegram via `/api/send-sensor-message`); MySQL `root` with empty password. Aquaponics alerts are computed in the browser (no open tab = no alert; N tabs = N duplicate Telegrams).
+9. Security still open: anyone can `/api/register` and every account has full rights (camera feeds, delete personnel, room reset, arbitrary Telegram via `/api/send-sensor-message`); MySQL `root` with empty password. **2026-11-06:** sign-up closed to logged-in users and XSS through names fixed (§9); full rights per account and MySQL root remain. Aquaponics alerts are computed in the browser (no open tab = no alert; N tabs = N duplicate Telegrams).
 - Do NOT "fix" face_utils by moving the same-person shortcut above the threshold check — 778/1029 rejections have the same folder in top-2 (incl. dist 0.64), so it would accept strangers.
 - Log analysis corrections: camera reconnects are NOT ~13/day — 5,358 of 5,383 happened on 2026-06-04 alone. ENTER−EXIT imbalance in `system_events.log` before 2026-10-01 is mostly unlogged EXITs (119 ENTER→ENTER pairs when ROOM RESET counts as an exit; ~129 without), not people stuck inside. Also: names switched from display names (June: Tongen, jiabao, TT) to folder names (Sept: Std001, std002, std2) because of item 6 — they are the SAME three people, so per-name tables double count.
 
