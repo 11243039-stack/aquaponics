@@ -633,7 +633,7 @@ def _guest_day(now):
     if _guests['day'] == day:
         return
     still = [v for v in _guests['visits'] if not v['out_ts']]
-    _guests.update(day=day, visits=still)
+    _guests.update(day=day, visits=still, dirty=_guests['dirty'] or _guests['day'] is not None)
     if not still:
         _guests['people'] = []
 
@@ -653,7 +653,7 @@ def _open_visit(pid):
 
 
 def _guest_out(v, ts, how, est, detail, now):
-    v.update(out_ts=ts, out_how=how, out_est=est)
+    v.update(out_ts=ts, out_how=how, out_est=est, out_at=now)   # out_at = when decided (T/N: ts is an hour earlier)
     _guests['dirty'] = True
     log("GUESTOUT", f"person-{v['person']}", f"{v['label']} out {'≈' if est else ''}{_fmt(ts)} — rule {how}: "
                                              f"{detail} (in {_fmt(v['in_ts'])}, stayed {(ts - v['in_ts']) / 60:.0f} min)",
@@ -772,7 +772,7 @@ def _guests_came(n, ep, now, ins):
         p['photo_bytes'] = None
         v = {'n': len(_guests['visits']) + 1, 'person': p['id'], 'label': label, 'why': why,
              'with': came or inside, 'in_ts': ep['opened_at'], 'out_ts': 0.0, 'out_how': None, 'out_est': False,
-             'last_seen': now, 'photo': p['photo'], 'episode': n}
+             'out_at': 0.0, 'last_seen': now, 'photo': p['photo'], 'episode': n}
         _guests['visits'].append(v)
         _guests['dirty'] = True
         visits.append((p, v))
@@ -834,7 +834,11 @@ def _guest_notify(visits, label, why, ts, now):
 def on_stranger_seen(cam, ts, emb):
     """door_vision: a clear frontal face at 攝影機 2/4 that is nobody in faces_db. Inside (door shut) it keeps
     the matching guest — or, if the face matches nobody, every guest inside — from the 60-min exit; a guest
-    whose exit was ≤ SHADOW_TIMEOUT_MIN ago and whose face matches is put back inside."""
+    whose exit was decided ≤ SHADOW_TIMEOUT_MIN ago and whose face matches is put back inside.
+    Until the last door opening is summarized, only a guest already inside is refreshed: the face may be
+    someone who just came in, and _guests_came decides about them (review 2026-11-05: before this, a
+    returning stranger re-opened their old visit here → no new row, no Telegram; a new one re-opened the
+    guest who left last; every arrival logged a GUESTHINT)."""
     try:
         with _lock:
             if not cfg.SHADOW_GUEST_LOG or not _inside_ev(cam, ts):
@@ -846,8 +850,11 @@ def on_stranger_seen(cam, ts, emb):
                 if v is not None:
                     v['last_seen'] = max(v['last_seen'], ts)
                     return
+            if any(not ep['done'] for ep in _episodes.values()):
+                return
+            if p is not None:
                 last = next((v for v in reversed(_guests['visits']) if v['person'] == p['id']), None)
-                if last and ts - last['out_ts'] <= cfg.SHADOW_TIMEOUT_MIN * 60:
+                if last and ts - max(last['out_ts'], last.get('out_at', 0.0)) <= cfg.SHADOW_TIMEOUT_MIN * 60:
                     log("GUESTBACK", f"person-{p['id']}", f"seen inside at {WEB.get(cam, cam)} (same face {sim:.2f}) "
                                                           f"after 'out' {_fmt(last['out_ts'])} ({last['out_how']}) → "
                                                           f"still inside", ts)
@@ -875,7 +882,9 @@ def on_stranger_seen(cam, ts, emb):
 
 
 def _guests_tick(now):
-    """EXIT T for guests (from _tick); the night close is in _tick's EXIT N."""
+    """EXIT T for guests (from _tick); the night close is in _tick's EXIT N. Also starts the new day here, not
+    only at a door opening (else the web showed yesterday's list until the first opening of the day)."""
+    _guest_day(now)
     for v in _guests['visits']:
         if not v['out_ts'] and now - v['last_seen'] >= cfg.SHADOW_TIMEOUT_MIN * 60:
             _guest_out(v, v['last_seen'], "T", True,

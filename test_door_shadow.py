@@ -456,6 +456,50 @@ check("GUESTBACK: a stranger face that matches nobody right after the only guest
       len(kinds("GUESTBACK")) == 1 and "matches no face group" in kinds("GUESTBACK")[0][2]
       and dl.guests_today()[0]['inside'], str(kinds("GUESTBACK")))
 guests_fresh(); opening(at(14, 0), [dict(tid=61, ident="std002"), dict(tid=62, face=FACE_A)])
+dl.tick(at(15, 0, 30)); x_out = kinds("GUESTOUT")
+dl.on_stranger_seen(3, at(15, 5), other_read(FACE_A))
+check("GUESTBACK after rule T: same face inside 5 min after the 60-min exit was decided → still inside "
+      "(window counts from the decision, not from the estimated out time an hour earlier)",
+      x_out and len(kinds("GUESTBACK")) == 1 and dl.guests_today()[0]['inside'], str(SINK[-3:]))
+
+
+def opening_seen_early(t0, tracks, face, out_frames=None):
+    """like opening(), but a clear stranger face is seen inside 4 s after the shut, before the summary"""
+    SINK.clear()
+    dl.on_door(True, t0)
+    for tr in tracks:
+        g_track(t0=t0, **tr)
+    dl.on_door(False, t0 + 6)
+    for dt, tids in (out_frames or []):
+        outside(t0 + dt, tids)
+    dl.on_stranger_seen(3, t0 + 10, face)
+    dl.tick(t0 + 27)
+    return [s[2] for s in kinds("GUEST")]
+
+
+guests_fresh(); g = opening_seen_early(at(15, 0), [dict(tid=101, face=FACE_A)], other_read(FACE_A))
+check("a new stranger's face seen inside before the summary → no GUESTHINT, still 1 new row",
+      len(g) == 1 and "person-1 new" in g[0] and not kinds("GUESTHINT") and len(dl.guests_today()) == 1, str(SINK))
+guests_fresh(); opening(at(14, 0), [dict(tid=102, ident="std002"), dict(tid=103, face=FACE_A)])
+opening(at(14, 10), [dict(tid=104, direction='out')], out_frames=LEFT)
+g = opening_seen_early(at(14, 30), [dict(tid=105, face=FACE_B)], other_read(FACE_B))
+gt = {r['person']: r for r in dl.guests_today()}
+check("a NEW stranger seen inside before the summary does not re-open the guest who left earlier",
+      not kinds("GUESTBACK") and not gt[1]['inside'] and gt[1]['out'] == "14:10:00" and gt[2]['inside'], str(gt))
+guests_fresh(); opening(at(22, 0), [dict(tid=106, face=FACE_A)])
+opening(at(22, 10), [dict(tid=107, direction='out')], out_frames=LEFT)
+NOTES.clear()
+g = opening_seen_early(at(22, 30), [dict(tid=108, face=other_read(FACE_A))], other_read(FACE_A))
+check("a 陌生人 back through the door 20 min after leaving, face seen before the summary → new row 'back' + Telegram",
+      len(g) == 1 and "person-1 back → 陌生人" in g[0] and g[0].endswith("notify yes (陌生人)") and len(NOTES) == 1
+      and len(dl.guests_today()) == 2 and not kinds("GUESTBACK"), str(g) + str(NOTES))
+guests_fresh(); opening(at(14, 0), [dict(tid=109, ident="std002"), dict(tid=110, face=FACE_A)])
+opening(at(14, 10), [dict(tid=111, direction='out')], out_frames=LEFT)
+x_today = len(dl.guests_today()) == 1
+STORE.clear(); dl.tick(datetime(2026, 10, 31, 8, 0).timestamp())
+check("next morning, before any door opening → the web list is empty (yesterday's rows dropped, stored)",
+      x_today and dl.guests_today() == [] and STORE and STORE[-1]['visits'] == [], str(dl.guests_today()))
+guests_fresh(); opening(at(14, 0), [dict(tid=61, ident="std002"), dict(tid=62, face=FACE_A)])
 opening(at(14, 20), [dict(tid=63, direction='out')])
 check("guest exit needs 攝影機3 to see someone outside: no 攝影機3 frame (camera off) → still inside, GUESTHINT",
       not kinds("GUESTOUT") and "攝影機3 after the shut: unknown" in kinds("GUESTHINT")[0][2]

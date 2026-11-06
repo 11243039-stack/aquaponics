@@ -119,7 +119,8 @@ def main():
     if a.person:
         p = aliases.get(a.person.lower(), a.person).lower()
         sh = [r for r in sh if r[2].lower() == p
-              or r[1] in ("DOOR", "EPISODE", "DOORREF", "DOORSCORE", "STATE", "COUNT", "GUEST")]
+              or r[1] in ("DOOR", "EPISODE", "DOORREF", "DOORSCORE", "STATE", "COUNT",
+                          "GUEST", "GUESTOUT", "GUESTBACK", "GUESTHINT")]
         lv = [r for r in lv if r[2].lower() == p]
     print(f"══ Door shadow report {a.date} ══  (shadow lines {len(sh)}, live ENTER/EXIT {len(lv)})\n")
 
