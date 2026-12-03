@@ -5,6 +5,8 @@ The ENTER/EXIT rules agreed with the user for the door layout (AGENTS.md §11 "D
   攝影機 2 = logical 1, on the door leaf, looks IN at the lab         → faces of people going out
   攝影機 4 = logical 3, inside, faces the door                         → confirms + counts
   攝影機 1 = 'yolo', desk overview                                     → still inside
+  攝影機 5 = logical 4, high in the recess left of the door, whole room → still inside (2026-11-14;
+             tracked and read always, used only with SHADOW_CAM5_INSIDE — else READ lines say "log-only")
 
 It never touches person_state / room_occupants / the DB / Telegram. Every decision goes to
 detection/door_shadow_log.txt so it can be compared with the live decisions (system_events.log)
@@ -39,9 +41,16 @@ Rules (numbers in access_control/config.py, SHADOW_*):
             the shut; after an ENTER the corridor is empty. The EXIT line says yes / no / not checked (no
             攝影機 3 frame after the shut, or the door still open). SHADOW_EXIT_NEEDS_CAM3 = True turns a
             "no" into CANCEL (X stays inside; EXIT T if really gone); False = log only.
+  EXIT O    (2026-12-03, SHADOW_EXIT_CAM3_READ) a frontal 攝影機 3 read of X — X is outside now — while the door is
+            shut, X is inside for the shadow, and a door opening started after X's last inside-proving sighting
+            (X went out through it without the near-door 攝影機 2 read EXIT D needs). No such opening → HINT only.
+            RESET (not an EXIT): 重置 on the web (room_reset, SHADOW_FOLLOW_ROOM_RESET).
   EXIT T    no inside sighting of X for SHADOW_TIMEOUT_MIN minutes
   EXIT N    SHADOW_NIGHT_CLOSE (03:00) closes everyone still inside (silent)
   攝影機 3 alone or 攝影機 2 alone never ENTERs anyone (a 攝影機 2 CORRECT is silent, never an ENTER).
+  攝影機 5 (SHADOW_CAM5_INSIDE): an inside camera like 攝影機 2 — with the door shut its sightings are inside
+  evidence (EXIT T, pending ENTER, EXIT D cancel), a frontal read of someone outside is a silent CORRECT
+  (|yaw|, |pitch| ≤ SHADOW_CAM5_MAX_*), its clear stranger faces count for guests; never an ENTER of its own.
   攝影機 3 counts a read only when the person looks at it (|yaw|, |pitch| ≤ SHADOW_CAM3_MAX_*, user rule
   2026-10-31): a side-on read is logged as READ … "side — ignored" and used for nothing.
   攝影機 2: anyone who is not close AND frontal is only tracked and counted — their reads are inside
@@ -87,9 +96,10 @@ if not _logger.handlers:
     _fh.setFormatter(logging.Formatter("%(message)s"))
     _logger.addHandler(_fh)
 
-WEB = {'yolo': '攝影機1', 1: '攝影機2', 2: '攝影機3', 3: '攝影機4'}
+WEB = {'yolo': '攝影機1', 1: '攝影機2', 2: '攝影機3', 3: '攝影機4', 4: '攝影機5'}
 CAM_OUT, CAM_IN_DOOR, CAM_ROOM, CAM_DESK = 2, 1, 3, 'yolo'   # logical ids by role
-INSIDE_CAMS = (CAM_IN_DOOR, CAM_ROOM, CAM_DESK)
+CAM_TOP = 4                                                  # 攝影機 5: high corner, whole room (SHADOW_CAM5_INSIDE)
+INSIDE_CAMS = (CAM_IN_DOOR, CAM_ROOM, CAM_DESK, CAM_TOP)
 
 _lock = threading.RLock()
 _people = {}           # face_folder -> person dict (see _person)
@@ -142,6 +152,8 @@ def _person(folder, name=None):
         p = _people[folder] = {
             'name': name or folder, 'inside': False, 'entered_at': 0.0, 'rule': None,
             'last_any': 0.0,          # last INSIDE sighting (EXIT T)
+            'last_in': 0.0,           # last inside-PROVING sighting (door shut; EXIT O) — last_any also counts 攝影機 2/4 reads
+                                      #   while the door is open, which prove nothing about which side they are on
             'last_read': {},          # cam -> (ts, conf) of the last accepted read
             'cand': None,             # EXIT D candidate
             'pending': None,          # ENTER waiting for a sign of being inside
@@ -168,7 +180,7 @@ def _inside_ev(cam, ts):
     """Does a sighting by cam at ts prove the person is INSIDE? (see the core principle above)"""
     if cam == CAM_DESK:
         return True
-    if cam in (CAM_IN_DOOR, CAM_ROOM):
+    if cam in (CAM_IN_DOOR, CAM_ROOM) or (cam == CAM_TOP and cfg.SHADOW_CAM5_INSIDE):
         return (not _door['open']) and ts >= _door['closed_at'] + cfg.SHADOW_SETTLE_SEC
     return False
 
@@ -219,6 +231,7 @@ def _saw_inside(folder, p, cam, ts, how, src=None):
     if p['inside'] and (p.get('correct_src') is None or src != p['correct_src']):
         p['evidence'] += 1
     p['last_any'] = max(p['last_any'], ts)
+    p['last_in'] = max(p['last_in'], ts)
     pd = p['pending']
     if pd and not p['inside']:
         _enter(folder, p, pd['rule'], ts, f"{pd['why']} · read {_fmt(pd['read_ts'])}, confirmed {_fmt(ts)}: {how}")
@@ -249,6 +262,13 @@ def on_read(cam, ts, folder, name, accepted, conf=0.0, face_w=0, yaw=None, pitch
 def _on_read(cam, ts, folder, name, conf, face_w, yaw, pitch, near, track, detail, area, track_first_ts):
     pose = f" yaw {yaw:+.0f} pitch {pitch:+.0f}" if yaw is not None and pitch is not None else ""
     where = f"{WEB.get(cam, cam)}" + (f" t{track}" if track is not None else "")
+    if cam == CAM_TOP and not cfg.SHADOW_CAM5_INSIDE:
+        # 攝影機 5 log-only: the READ line only — no person entry, no state change of any kind
+        p0 = _people.get(folder)
+        log("READ", folder, f"{where} conf {conf:.2f} face {face_w:.0f}px{pose}{(' ' + detail) if detail else ''}"
+                            f" | inside={p0['inside'] if p0 else False}{' door-open' if _door['open'] else ''}"
+                            f" | log-only (SHADOW_CAM5_INSIDE=False)", ts)
+        return
     p = _person(folder, name)
     p['any_read'][cam] = max(p['any_read'].get(cam, 0.0), ts)
     side = cam == CAM_OUT and not cam3_frontal(yaw, pitch)
@@ -274,6 +294,17 @@ def _on_read(cam, ts, folder, name, conf, face_w, yaw, pitch, near, track, detai
             elif cam == CAM_ROOM:
                 _try_enter(folder, p, ts, conf, face_w, yaw, pitch, pose, track, area, track_first_ts,
                            prev_cam3, door_shut=True)
+            elif cam == CAM_TOP:
+                # 攝影機 5 sees only the room (inside, door shut) → X is inside; silent like 攝影機 2, and only for a
+                # face looking at it: it looks down, so steep / side-on faces match the wrong member too easily
+                if not _frontal(yaw, pitch, cfg.SHADOW_CAM5_MAX_YAW, cfg.SHADOW_CAM5_MAX_PITCH):
+                    if p['side_hint'] != (cam, track):       # once per track, not every read
+                        p['side_hint'] = (cam, track)
+                        log("HINT", folder, f"{where} side-on / steep read ({conf:.2f}{pose}) while outside — "
+                                            f"no CORRECT (攝影機5 corrects on frontal faces only)", ts)
+                    return
+                _enter(folder, p, "CORRECT", ts, f"攝影機5 read ({conf:.2f}) while outside, door shut",
+                       src=(cam, track) if track is not None else None)
             else:
                 # 攝影機 2 hangs on the inside of the door leaf: with the door shut it sees only the room
                 # (core principle) → X is inside; silent, like 攝影機 1 (user OK 2026-10-31). Needed after a
@@ -297,7 +328,7 @@ def _on_read(cam, ts, folder, name, conf, face_w, yaw, pitch, near, track, detai
         p['last_any'] = max(p['last_any'], ts) if p['inside'] else p['last_any']
     if p['inside']:
         if cam == CAM_OUT and not _door['open']:
-            log("HINT", folder, "攝影機3 (outside) read while inside and the door is shut — missed EXIT?", ts)
+            _cam3_read_inside(folder, p, ts, conf, face_w, pose, track)
         return
     if cam == CAM_ROOM:
         _try_enter(folder, p, ts, conf, face_w, yaw, pitch, pose, track, area, track_first_ts,
@@ -309,6 +340,32 @@ def _on_read(cam, ts, folder, name, conf, face_w, yaw, pitch, near, track, detai
                             'why': f"攝影機3 {_fmt(ts)} ({conf:.2f}) ~ 攝影機4 {_fmt(prev_cam4[0])} "
                                    f"({prev_cam4[1]:.2f}) (order tolerance)"}
             log("PENDING", folder, f"rule A (order tolerance) — waiting for a sign they are inside", ts)
+
+
+def _cam3_read_inside(folder, p, ts, conf, face_w, pose, track):
+    """A frontal 攝影機 3 read (it looks OUT at the corridor) of someone the shadow has inside, door shut.
+    EXIT O (SHADOW_EXIT_CAM3_READ, 2026-12-03): they are outside now, so they left through a door opening that
+    started after their last inside-proving sighting (no frontal near-door 攝影機 2 read → no EXIT D; before this they
+    stayed "inside" until EXIT T, 60 min). Needs that opening: without one since they were last seen inside, the read is
+    a wrong match (or they used the classroom door) → HINT only. The frame must be from after the monitor's "shut"
+    (a frame taken while the leaf was still turning is read later by the reader thread)."""
+    since = max(p['last_in'], p['entered_at'])
+    opened, n = _door['opened_at'], _door['episode']
+    head = (f"攝影機3{f' t{track}' if track is not None else ''} read {conf:.2f} face {face_w:.0f}px{pose} "
+            f"at {_fmt(ts)}, door shut")
+    if n > 0 and opened > since and ts >= _door['closed_at']:
+        why = (f"{head} · last seen inside {_fmt(since)}, door #{n} opened {_fmt(opened)} → shut "
+               f"{_fmt(_door['closed_at'])} after it → went out through it")
+        if cfg.SHADOW_EXIT_CAM3_READ:
+            _exit(folder, p, "O", ts, why, "yes")
+            return
+        log("HINT", folder, f"攝影機3 (outside) read while inside and the door is shut — missed EXIT? | "
+                            f"would EXIT O (SHADOW_EXIT_CAM3_READ off): {why}", ts)
+        return
+    reason = (f"no door opening since they were last seen inside {_fmt(since)} (wrong match / classroom door?)"
+              if not (n > 0 and opened > since) else f"frame from before the door counted as shut {_fmt(_door['closed_at'])}")
+    log("HINT", folder, f"攝影機3 (outside) read while inside and the door is shut — missed EXIT? | no EXIT O: {reason}",
+        ts)
 
 
 def _try_enter(folder, p, ts, conf, face_w, yaw, pitch, pose, track, area, track_first_ts, prev_cam3, door_shut):
@@ -576,7 +633,7 @@ def _summarize(n, ep, now, still_open=False):
     opened, closed = ep['opened_at'], ep['closed_at'] or now
     lo, hi = opened - 2, closed + cfg.SHADOW_EPISODE_GRACE_SEC
     ins, outs, others = [], [], []
-    before_out, before_in = [], []
+    before_out, before_in, after_in = [], [], []
     tracks, live = list(_tracks_ended), set()
     if live_tracks_fn is not None:     # 攝影機 4 tracks still in view: only those that started at this opening
         try:
@@ -595,6 +652,8 @@ def _summarize(n, ep, now, still_open=False):
         elif cam == CAM_IN_DOOR and s.get('near') and \
                 opened - cfg.SHADOW_EXIT_DOOR_WINDOW_SEC <= s['last_ts'] <= opened + 3:
             before_in.append(s)
+        if cam == CAM_IN_DOOR and not s.get('ident') and lo <= s['first_ts'] <= hi and s['last_ts'] >= closed:
+            after_in.append(s)      # started at this opening, still seen after the shut = came in (guests)
     exits = sum(1 for d in ep['decisions'] if d.startswith("EXIT"))
     out, why = _outside_at_shut(0.0 if still_open else ep['closed_at'])
     log("EPISODE", f"#{n}",
@@ -606,7 +665,7 @@ def _summarize(n, ep, now, still_open=False):
         f"decisions: {'; '.join(ep['decisions']) if ep['decisions'] else '-'}", now)
     if cfg.SHADOW_GUEST_LOG:
         try:
-            _guests_at_door(n, ep, now, ins, outs, before_in, out)
+            _guests_at_door(n, ep, now, ins, outs, before_in, out, after_in)
         except Exception as e:
             _log_error(f"guests: {type(e).__name__}: {e}")
 
@@ -676,6 +735,12 @@ def _members_now(ep, ins, now):
     came |= {d.split()[1] for d in ep['decisions'] if d.startswith("ENTER ")}
     came |= {f for f, p in _people.items()
              if max(p['any_read'].get(CAM_OUT, 0.0), p['any_read'].get(CAM_ROOM, 0.0)) >= since}
+    return sorted(came), sorted(_members_inside(now) - came)
+
+
+def _members_inside(now):
+    """Members counted as inside: shadow inside, seen inside / read at 攝影機 1/2 within
+    SHADOW_GUEST_MEMBER_RECENT_MIN and not since a shadow EXIT, or inside in the live system."""
     recent = now - cfg.SHADOW_GUEST_MEMBER_RECENT_MIN * 60
     inside = set()
     for f, p in _people.items():
@@ -687,14 +752,14 @@ def _members_now(ep, ins, now):
             inside |= set(live_inside_fn())
         except Exception as e:
             _log_error(f"live_inside_fn: {type(e).__name__}: {e}")
-    return sorted(came), sorted(inside - came)
+    return inside
 
 
-def _guests_at_door(n, ep, now, ins, outs, near_in, outside):
+def _guests_at_door(n, ep, now, ins, outs, near_in, outside, after_in=()):
     """Door opening n is over (EPISODE line written): who left, then who came in."""
     _guest_day(now)
     _guests_left(n, ep, now, outs, near_in, outside)
-    _guests_came(n, ep, now, ins)
+    _guests_came(n, ep, now, ins, after_in)
     _store_guests(now, force=True)
 
 
@@ -729,7 +794,7 @@ def _guests_left(n, ep, now, outs, near_in, outside):
                    now)
 
 
-def _guests_came(n, ep, now, ins):
+def _guests_came(n, ep, now, ins, after_in=()):
     strangers, unsure, noface = [], [], 0
     for s in ins:
         if s.get('ident'):
@@ -740,6 +805,12 @@ def _guests_came(n, ep, now, ins):
             strangers.append(s)
         else:
             unsure.append(s['guest'])
+    # 2026-11-13: someone who came in alone was missed — 攝影機 4 had only small / side-on faces, 攝影機 2 a clear
+    # 205 px one right after the shut. A 攝影機 2 track that started at this opening and was still there after
+    # the shut (door shut = inside) adds its clear stranger face — only when 攝影機 4 had none, so one person
+    # seen on both cameras is not split into two face groups.
+    cam2 = [s for s in after_in if _stranger_face(s)] if cfg.SHADOW_GUEST_CAM2_AFTER_SHUT and not strangers else []
+    strangers += cam2
     if not strangers and not unsure:
         return
     came, inside = _members_now(ep, ins, now)
@@ -801,8 +872,9 @@ def _guests_came(n, ep, now, ins):
     head = ""
     if strangers:
         least, most = _max_at_once(strangers), len(new) + len(again)
+        via = " at 攝影機2 after the shut" if cam2 else ""
         head = (f"{least} {'person' if least == 1 else 'people'}" if least >= most else f"{least}–{most} people") + \
-               f" ({len(strangers)} stranger track{'s' if len(strangers) > 1 else ''}, at most {least} at once) — "
+               f" ({len(strangers)} stranger track{'s' if len(strangers) > 1 else ''}{via}, at most {least} at once) — "
     notify = _guest_notify(visits, label, why, ep['opened_at'], now)
     log("GUEST", f"#{n}", f"{why}: {head}{' · '.join(parts)} | notify {notify}", now)
 
@@ -825,7 +897,9 @@ def _guest_notify(visits, label, why, ts, now):
         p['notified_at'] = now
     k = len(due)
     when = datetime.fromtimestamp(ts).strftime("%H:%M:%S")
-    if label == "stranger":
+    if label == "stranger" and why.startswith("seen inside"):
+        text = f"⚠️ 發現陌生人在實驗室內！\n🕐 {when}\n室內沒有成員（未看到進門）"
+    elif label == "stranger":
         text = (f"⚠️ 發現陌生人進入實驗室！{f'（{k} 人）' if k > 1 else ''}\n🕐 {when}\n"
                 f"沒有成員同行，室內也沒有成員")
     else:
@@ -841,7 +915,7 @@ def _guest_notify(visits, label, why, ts, now):
     return f"yes ({reason})"
 
 
-def on_stranger_seen(cam, ts, emb):
+def on_stranger_seen(cam, ts, emb, photo=None, fw=0.0):
     """door_vision: a clear frontal face at 攝影機 2/4 that is nobody in faces_db. Inside (door shut) it keeps
     the matching guest — or, if the face matches nobody, every guest inside — from the 60-min exit; a guest
     whose exit was decided ≤ SHADOW_TIMEOUT_MIN ago and whose face matches is put back inside.
@@ -885,10 +959,41 @@ def on_stranger_seen(cam, ts, emb):
                 return
             if not inside and ts - _guests['hint'] >= 600:
                 _guests['hint'] = ts
+                if cfg.SHADOW_GUEST_LATE_STRANGER and not _members_inside(ts):
+                    _late_stranger(cam, ts, emb, p, photo, fw)
+                    return
                 log("GUESTHINT", "-", f"stranger face inside at {WEB.get(cam, cam)} but no guest recorded (came in "
                                       f"unseen — classroom door? — or the entry was missed)", ts)
     except Exception as e:
         _log_error(f"on_stranger_seen: {type(e).__name__}: {e}")
+
+
+def _late_stranger(cam, ts, emb, p, photo, fw):
+    """A clear stranger face inside (door shut), nobody recorded at the door and no member inside → 陌生人 visit +
+    Telegram now (2026-11-13: the entry itself can be missed — small / side-on faces at the opening, or the
+    classroom door). Replay 10-30..11-13: the 4 earlier such sightings all had a member inside → 0 alerts."""
+    _guest_day(ts)
+    people = _guests['people']
+    if p is None:
+        p = {'id': len(people) + 1, 'emb': emb.copy(), 'faces': 1, 'tracks': 1, 'episode': -1, 'first_ts': ts,
+             'fw': fw, 'photo_bytes': photo, 'photo': "-", 'closest': (0.0, '-'), 'notified_at': 0.0}
+        people.append(p)
+    elif photo and fw > p['fw']:
+        p['fw'], p['photo_bytes'] = fw, photo
+    if p['photo_bytes'] and photo_saver is not None:
+        stamp = datetime.fromtimestamp(ts).strftime("%Y%m%d_%H%M%S")
+        p['photo'] = photo_saver(f"{stamp}_person-{p['id']}.jpg", p['photo_bytes'])
+    p['photo_bytes'] = None
+    why = "seen inside, no member inside (entry not seen)"
+    v = {'n': len(_guests['visits']) + 1, 'person': p['id'], 'label': "stranger", 'why': why, 'with': [],
+         'in_ts': ts, 'out_ts': 0.0, 'out_how': None, 'out_est': False, 'out_at': 0.0, 'last_seen': ts,
+         'photo': p['photo'], 'episode': -1}
+    _guests['visits'].append(v)
+    _guests['dirty'] = True
+    notify = _guest_notify([(p, v)], "stranger", why, ts, ts)
+    log("GUEST", "late", f"{why}: person-{p['id']} → 陌生人 (stranger) at {WEB.get(cam, cam)} ({fw:.0f}px, photo "
+                         f"{p['photo']}) | notify {notify}", ts)
+    _store_guests(ts, force=True)
 
 
 def _guests_tick(now):
@@ -929,7 +1034,12 @@ def load_guests(data, now=None):
     try:
         with _lock:
             day = datetime.fromtimestamp(now).strftime("%Y-%m-%d")
-            visits = [v for v in data.get('visits', []) if data.get('day') == day or not v.get('out_ts')]
+            # an earlier day's visit comes back only if it is still open and was seen within the T timeout (a restart
+            # just after midnight). After a longer stop it would only be closed by T with yesterday's times and show
+            # up in today's list (2026-11-11: 11-10 20:11 visit restored at 19:54 the next day).
+            fresh = cfg.SHADOW_TIMEOUT_MIN * 60
+            visits = [v for v in data.get('visits', []) if data.get('day') == day
+                      or (not v.get('out_ts') and now - v.get('last_seen', v.get('in_ts', 0.0)) < fresh)]
             if not visits:
                 return 0
             people = [dict(p, emb=np.array(p['emb'], dtype=np.float32), photo_bytes=None, episode=-1,
@@ -947,10 +1057,51 @@ def guests_today():
     """Today's visits for the web (app.py /api/guests/today), newest first."""
     with _lock:
         return [{'person': v['person'], 'label': v['label'], 'why': v['why'], 'with': [_dn(f) for f in v['with']],
+                 'with_folders': list(v['with']),     # web: match a guest to the member's chip by face folder
+                 'in_ts': v['in_ts'], 'out_ts': v['out_ts'] or None,   # web: how long they stayed (epoch seconds)
                  'in': _fmt(v['in_ts']), 'out': _fmt(v['out_ts']) if v['out_ts'] else None,
-                 'out_est': v['out_est'], 'inside': not v['out_ts'],
+                 'out_est': v['out_est'], 'out_how': v['out_how'], 'inside': not v['out_ts'],
                  'photo': os.path.basename(v['photo']) if v['photo'] not in (None, "-") else None}
                 for v in reversed(_guests['visits'])]
+
+
+def guests_manual_out(by=None, now=None):
+    """今日訪客 重置 on the web (2026-12-03, user asked): every visit still inside is marked out NOW (rule manual).
+    Nothing is deleted: the day's list keeps every visit with its in / out time. A guest whose face is seen inside
+    again afterwards is reopened by the usual GUESTBACK rule (they were still there). Returns how many were closed."""
+    now = time.time() if now is None else now
+    with _lock:
+        _guest_day(now)
+        inside = [v for v in _guests['visits'] if not v['out_ts']]
+        for v in inside:
+            _guest_out(v, now, "manual", False, f"重置 on the web by {by or '?'}", now)
+        if inside:
+            _store_guests(now, force=True)
+    return len(inside)
+
+
+def room_reset(by=None, now=None):
+    """重置 on the web (/api/room/reset, SHADOW_FOLLOW_ROOM_RESET, 2026-12-03): the shadow forgets who is inside,
+    like the live system. Not an EXIT: a RESET line, no EXIT line, no notify — the /test scorer and the report
+    count only EXIT lines. Someone who is really still inside comes back silently with the next CORRECT
+    (攝影機 1 read, or a frontal 攝影機 2 / 5 read with the door shut). Guests are separate (今日訪客 重置).
+    Returns the face folders that were inside."""
+    now = time.time() if now is None else now
+    try:
+        with _lock:
+            closed = sorted(f for f, p in _people.items() if p['inside'] or p['pending'])
+            for f in closed:
+                p = _people[f]
+                was = "inside" if p['inside'] else "pending ENTER"
+                p.update(inside=False, entered_at=0.0, rule=None, cand=None, pending=None, near_door=None,
+                         evidence=0, correct_src=None, side_hint=None, exited_at=now)
+                log("RESET", f, f"{was} → outside: 重置 on the web by {by or '?'} (not an EXIT, no notify)", now)
+            if not closed:
+                log("RESET", "-", f"重置 on the web by {by or '?'}: nobody inside (shadow)", now)
+            return closed
+    except Exception as e:
+        _log_error(f"room_reset: {type(e).__name__}: {e}")
+        return []
 
 
 # ── misc ───────────────────────────────────────────────────────────────────────

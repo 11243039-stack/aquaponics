@@ -196,7 +196,13 @@ def _do_notify_enter(name, face_folder, cam_id=1):
     authorized = is_active and (start <= now_str <= end)
     in_business_hours = ACTIVE_START <= now_str <= ACTIVE_END
 
-    # Case 1: Authorized entry during work hours → no Telegram (dashboard only)
+    # Case 1: Authorized entry during work hours → no Telegram (dashboard only), unless NOTIFY_ENTER_IN_WORK_HOURS
+    if authorized and in_business_hours and getattr(cfg, "NOTIFY_ENTER_IN_WORK_HOURS", False):
+        msg = f"✅ {name} 進入實驗室\n🕐 {ts}\n📍 IoT Lab"
+        _person_event(face_folder, name, "ENTER", msg)
+        log_room_event("ENTER", name, face_folder, cam_id)
+        print(f"🚪 ENTER logged: {name}")
+        return
     if authorized and in_business_hours:
         log_room_event("ENTER", name, face_folder, cam_id)
         print(f"🚪 ENTER logged: {name} (Telegram skipped — work hours)")

@@ -33,8 +33,42 @@ cam2_face_list            = []   # latest recognition results from Camera 2
 cam2_face_lock            = threading.Lock()
 
 
+# ── 攝影機 5 log-only (CAM5_LIVE_SIGHTINGS=False, 2026-11-14) ──
+# Who 攝影機 5 identified and when. Never read by a decision — only by the "🧪 CAM5" line written at an EXIT
+# (state_machine._execute_exit, stale cleanup): "攝影機5 saw them Ns before" = an EXIT the flag would have stopped
+# or delayed. With the flag True its sightings go to update_sighting instead and this stays empty.
+cam5_shadow_seen = {}    # face_folder -> (ts, conf)
+cam5_shadow_lock = threading.Lock()
+
+
+def note_cam5_shadow(face_folder, conf):
+    with cam5_shadow_lock:
+        cam5_shadow_seen[face_folder] = (time.time(), float(conf or 0.0))
+
+
+def cam5_would_line(face_folder, name, now, what):
+    """'🧪 CAM5 …' line for an EXIT of someone 攝影機 5 saw shortly before (log-only), else None. Never raises."""
+    try:
+        if cfg.CAM5_LIVE_SIGHTINGS:
+            return None
+        with cam5_shadow_lock:
+            seen = cam5_shadow_seen.get(face_folder)
+        if not seen or now - seen[0] > 900:
+            return None
+        age = now - seen[0]
+        if age < cfg.PRESENCE_WINDOW_SEC:
+            then = "would have kept them inside (攝影機5 still sees them)"
+        else:
+            then = "the EXIT would have come later (its absence timer starts at that sighting)"
+        return (f"🧪 CAM5  | {name} | {what}: 攝影機5 saw them {age:.0f}s before (conf {seen[1]:.2f}) → "
+                f"CAM5_LIVE_SIGHTINGS=True {then}")
+    except Exception as e:
+        log_error("cam5:would", f"⚠️ CAM5 | log-only line failed: {type(e).__name__}: {e}")
+        return None
+
+
 def cam_db_id(cam):
-    """Logical camera id → room_events.cam_id (INT): 'yolo'/unknown → 0, 1/2/3 as is."""
+    """Logical camera id → room_events.cam_id (INT): 'yolo'/unknown → 0, 1/2/3/4 as is."""
     return cam if isinstance(cam, int) else 0
 
 
@@ -73,6 +107,11 @@ def update_unknown_sighting(cam_id, frame_img=None):
         if now - unknown_last_alert.get(cam_id, 0) < UNKNOWN_COOLDOWN_SEC:
             return
         unknown_last_alert[cam_id] = now
+
+    if not cfg.LIVE_UNKNOWN_ALERT:
+        # guests are reported by the door shadow (訪客 / 陌生人); keep the line for comparison
+        elog(f"⚠️ UNKNOWN | cam{cam_id} | alert off (LIVE_UNKNOWN_ALERT=False) — would send 發現不明人士")
+        return
 
     with unknown_alert_lock:
         unknown_alert_active[cam_id] = {"alerted_at": now, "left_notified": False}
@@ -137,8 +176,9 @@ def _stale_gate(ff, st, now, gone):
     LIVE_GATE_NO_DOOR_STALE_SEC unseen. Log-only: always go ahead, the line says what enforcing would do.
     Never raises: an error = go ahead (old rule)."""
     try:
-        last_in = max(_to_float(st['last_seen'].get(c, 0)) for c in (1, 3, 'yolo'))
-        verdict, why = door_gate.exit_check(now, last_in, _to_float(st.get('entered_at_timestamp') or 0))
+        last_in = max(_to_float(st['last_seen'].get(c, 0)) for c in door_gate.INSIDE_CAMS)
+        in_from = door_gate.note_inside_from(st, last_in, _to_float(st.get('entered_at_timestamp') or 0))
+        verdict, why = door_gate.exit_check(now, last_in, in_from)
         wait_min = cfg.LIVE_GATE_NO_DOOR_STALE_SEC // 60
         if verdict is False and gone < cfg.LIVE_GATE_NO_DOOR_STALE_SEC:
             if cfg.LIVE_EXIT_NEEDS_DOOR:
@@ -229,4 +269,7 @@ def _cleanup_stale_occupants():
         elog(f"🚪 EXIT  | {name} | {why}")
         for line in gate_lines:
             elog(line)
+        cam5 = cam5_would_line(ff, name, time.time(), "EXIT (stale)")   # 🧪 log-only, None when nothing to say
+        if cam5:
+            elog(cam5)
         print(f"⏱️ OCCUPANCY STALE: {name} ถูกลบ (ไม่เห็นนานเกิน)")

@@ -7,9 +7,10 @@ STEP 1 — Scans all camera indices 0-15 (using DirectShow) and shows
 STEP 2 — Shows each role's camera (opened with MSMF, the backend app.py uses,
          so you see what the web tiles will show) so you can confirm the
          mapping, then optionally saves it to detection/camera_calibration.json.
-         Saving is offered only if all 4 cameras were actually shown.
-         Indices come from DirectShow enumeration (camera_utils); if a STEP 2
-         preview shows the wrong room, MSMF and DirectShow order differ.
+         Saving is offered only if all 5 cameras were actually shown.
+         Indices come from DirectShow enumeration (camera_utils); STEP 2 opens
+         the MSMF index of the same device (the two orders can differ — they did
+         after the 2026-11-18 reboot).
 
 Role mapping source:
   By default the mapping is read from detection/camera_calibration.json
@@ -31,18 +32,21 @@ sys.stdout.reconfigure(encoding='utf-8')
 # ─── CONFIGURATION ─────────────────────────────────────────────
 # None = use detection/camera_calibration.json (recommended).
 # Set explicit DirectShow indices ONLY when remapping, e.g.
-#   YOLO_IDX = 0;  SURV_IDX_MAP = {1: 2, 2: 3, 3: 1}
+#   YOLO_IDX = 0;  SURV_IDX_MAP = {1: 2, 2: 4, 3: 1, 4: 3}
 YOLO_IDX     = None   # physical index for 攝影機 1 (全景 / YOLO)
-SURV_IDX_MAP = None   # {logical_id: physical_index} — 1 = 攝影機 2, 2 = 攝影機 3, 3 = 攝影機 4
+SURV_IDX_MAP = None   # {logical_id: physical_index} — 1 = 攝影機 2, 2 = 攝影機 3, 3 = 攝影機 4, 4 = 攝影機 5
 # ───────────────────────────────────────────────────────────────
 
-# Logical id → label shown on the web dashboard (index.html)
+# Logical id → label shown on the web dashboard (index.html); roles as they hang since 2026-10-15 / 11-14
 WEB_LABEL = {
-    'yolo': "攝影機 1 (全景)",
-    1:      "攝影機 2 (入口)",
-    2:      "攝影機 3 (室內)",
-    3:      "攝影機 4 (出口)",
+    'yolo': "攝影機 1 (全景/desk)",
+    1:      "攝影機 2 (door leaf, looks in)",
+    2:      "攝影機 3 (door leaf, looks out)",
+    3:      "攝影機 4 (inside, faces the door)",
+    4:      "攝影機 5 (high corner, whole room)",
 }
+SURV_LOGICAL = (1, 2, 3, 4)
+ROLES = ('yolo',) + tuple(f'cam{i}' for i in SURV_LOGICAL)
 
 CONFIG_SOURCE = "manual"
 
@@ -67,9 +71,9 @@ def resolve_config():
         return False
     mapping, _ = get_calibrated_indices(auto_calibrate=False)
     YOLO_IDX = mapping.get('yolo')
-    SURV_IDX_MAP = {1: mapping.get('cam1'), 2: mapping.get('cam2'), 3: mapping.get('cam3')}
+    SURV_IDX_MAP = {i: mapping.get(f'cam{i}') for i in SURV_LOGICAL}
     CONFIG_SOURCE = "detection/camera_calibration.json"
-    missing = [r for r in ('yolo', 'cam1', 'cam2', 'cam3') if mapping.get(r) is None]
+    missing = [r for r in ROLES if mapping.get(r) is None]
     if missing:
         print(f"  ⚠️  calibrated camera(s) not plugged in: {missing}")
         return False
@@ -170,14 +174,35 @@ def step1_discover(found):
     return True
 
 
+def _msmf_index_map():
+    """DirectShow index → MSMF index of the same device (2026-11-27: the two orders differed after the 11-18
+    reboot, so opening MSMF with a DirectShow index showed another role's camera). None if it cannot be read."""
+    try:
+        from detection.camera_utils import get_cameras_with_device_path, get_msmf_devices, dev_key
+    except Exception as e:
+        print(f"  ⚠️  cannot import detection.camera_utils: {e}")
+        return None
+    mf = get_msmf_devices()
+    if mf is None:
+        return None
+    mf_by_key = {d['key']: d['index'] for d in mf}
+    return {d['index']: mf_by_key.get(dev_key(d['device_path']))
+            for d in get_cameras_with_device_path() if d['device_path']}
+
+
 def step2_verify():
     """Show cameras in their assigned roles (MSMF, like app.py).
 
-    Returns True only if all 4 roles were displayed and the user advanced past each one.
+    YOLO_IDX / SURV_IDX_MAP are DirectShow indices (STEP 1, the saved device paths); each preview opens the MSMF
+    index of the same device. Returns True only if all roles were displayed and the user advanced past each one.
     """
     print("\n─── STEP 2: Verify role mapping ───────────────────────")
     print("  กด SPACE/ENTER ดูกล้องถัดไป  |  Q ออก   (เปิดด้วย MSMF แบบเดียวกับ app.py)\n")
 
+    to_msmf = _msmf_index_map()
+    if to_msmf is None:
+        print("  ❌ อ่านลำดับกล้องของ Media Foundation ไม่ได้ — ไม่เปิดดูภาพ (อาจเปิดผิดกล้อง)")
+        return False
     roles = [('yolo', YOLO_IDX, "Role: /video_feed (overview)", (0, 200, 255))]
     roles += [(lid, pidx, f"Role: /video_feed/{lid}", (0, 255, 130))
               for lid, pidx in sorted(SURV_IDX_MAP.items())]
@@ -185,8 +210,13 @@ def step2_verify():
     for role, idx, line2, color in roles:
         web_no = 1 if role == 'yolo' else role + 1
         name = 'yolo' if role == 'yolo' else f"cam{role}"
-        print(f"  {name} → {WEB_LABEL[role]}  (index {idx})")
-        res = show_camera(idx, f"{name} / web cam {web_no} (index {idx})",
+        midx = to_msmf.get(idx)
+        print(f"  {name} → {WEB_LABEL[role]}  (DirectShow index {idx}, MSMF index {midx})")
+        if midx is None:
+            print("     ⚠️  Media Foundation ไม่เห็นกล้องตัวนี้ — ข้าม")
+            all_shown = False
+            continue
+        res = show_camera(midx, f"{name} / web cam {web_no} (MSMF {midx})",
                           f"{line2}   SPACE/ENTER=next   Q=quit",
                           color=color, backend=cv2.CAP_MSMF)
         if res != SHOWN:
@@ -209,13 +239,12 @@ def save_with_confirmation():
     sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), 'detection'))
     from camera_utils import CALIBRATION_FILE, get_cameras_with_device_path, load_calibration
 
-    roles = ('yolo', 'cam1', 'cam2', 'cam3')
-    role_map = {'yolo': YOLO_IDX, 'cam1': SURV_IDX_MAP.get(1),
-                'cam2': SURV_IDX_MAP.get(2), 'cam3': SURV_IDX_MAP.get(3)}
+    roles = ROLES
+    role_map = {'yolo': YOLO_IDX, **{f'cam{i}': SURV_IDX_MAP.get(i) for i in SURV_LOGICAL}}
     if any(v is None for v in role_map.values()):
-        print("  ❌ ไม่บันทึก: mapping ไม่ครบ 4 กล้อง (บทบาทที่ขาดจะกลายเป็น OFFLINE)")
+        print(f"  ❌ ไม่บันทึก: mapping ไม่ครบ {len(roles)} กล้อง (บทบาทที่ขาดจะกลายเป็น OFFLINE)")
         return
-    if len(set(role_map.values())) != 4:
+    if len(set(role_map.values())) != len(roles):
         print(f"  ❌ ไม่บันทึก: มี index ซ้ำกันหลายบทบาท {role_map}")
         return
 
@@ -225,7 +254,7 @@ def save_with_confirmation():
     if not all(new_paths.values()):
         print("  ❌ ไม่บันทึก: หา device path ของบาง index ไม่เจอ")
         return
-    if len(set(new_paths.values())) != 4:
+    if len(set(new_paths.values())) != len(roles):
         print("  ❌ ไม่บันทึก: มี 2 บทบาทชี้กล้องตัวเดียวกัน")
         return
     old_paths = load_calibration()
@@ -304,11 +333,11 @@ def main():
         if ok:
             print("\n  ─── ถ้าต้อง remap: ตั้งค่าใน camera_setup.py แล้วรัน STEP 2 ───")
             print(f"  YOLO_IDX     = <index ของ {WEB_LABEL['yolo']}>")
-            print("  SURV_IDX_MAP = {1: <index 攝影機 2>, 2: <index 攝影機 3>, 3: <index 攝影機 4>}")
+            print("  SURV_IDX_MAP = {1: <index 攝影機 2>, 2: <index 攝影機 3>, 3: <index 攝影機 4>, 4: <index 攝影機 5>}")
 
     elif choice == '2':
         if not config_ok:
-            print("  ❌ ไม่มี mapping ครบ 4 กล้อง — รัน STEP 1 แล้วตั้งค่า YOLO_IDX / SURV_IDX_MAP ก่อน")
+            print(f"  ❌ ไม่มี mapping ครบ {len(ROLES)} กล้อง — รัน STEP 1 แล้วตั้งค่า YOLO_IDX / SURV_IDX_MAP ก่อน")
             return
         verified = step2_verify()
         cv2.destroyAllWindows()

@@ -481,11 +481,12 @@ def main():
         print("  ⚠️  close app.py first — it holds the cameras open\n")
 
     dshow_names, pnp = enumerate_devices()
+    # indices in the order of the backend that opens them (MSMF and DirectShow orders can differ, 2026-11-27)
     if load_calibration():
-        mapping, devices = get_calibrated_indices(auto_calibrate=False)
+        mapping, devices = get_calibrated_indices(auto_calibrate=False, backend=args.backend)
     else:
         print("  ⚠️  detection/camera_calibration.json not found — mapping falls back to device names.")
-        mapping, devices = get_calibrated_indices(auto_calibrate=False)
+        mapping, devices = get_calibrated_indices(auto_calibrate=False, backend=args.backend)
         print("      Run camera_setup.py STEP 2 to verify/save the real mapping.\n")
     print_mapping(mapping, devices, dshow_names, pnp)
 

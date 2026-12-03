@@ -21,7 +21,9 @@ from detection.face_utils import (
     get_first_photo_path, delete_face_photo, analyze_face_for_guide,
     face_photo_path, is_reserved_name,
 )
-from detection.log_utils import elog
+from detection.log_utils import elog, log_error
+import tank_ranges
+import access_test
 from db import config as dbconfig
 from db import repos, schema
 from db.connection import get_db_connection, get_tank_db_connection
@@ -155,6 +157,7 @@ def reset_room_state():
             state['exit_started_at'] = 0
             state.pop('gate_exit', None)     # door-gate holds / log-only follows (state_machine.py)
             state.pop('gate_enter', None)
+            state.pop('gate_leave', None)    # 🧪 LEAVE follow (log-only)
             for k in state.get('last_seen', {}):
                 state['last_seen'][k] = 0
     with st.occupancy_lock:
@@ -170,7 +173,15 @@ def reset_room_state():
         conn.close()
     except Exception as e:
         print(f"⚠️ RESET: DB clear failed - {e}")
-    elog("🔄 ROOM RESET | manual reset by admin")
+    who = session.get('username') or f"user #{session.get('user_id')}"
+    shadow = ""
+    if dcfg.DOOR_SHADOW and acfg.SHADOW_FOLLOW_ROOM_RESET:    # the door shadow forgets who is inside too
+        try:
+            out = door_logic.room_reset(who)
+            shadow = f" · shadow: {', '.join(out) if out else 'nobody'} → outside"
+        except Exception as e:
+            log_error("reset:shadow", f"⚠️ RESET: shadow reset failed - {type(e).__name__}: {e}")
+    elog(f"🔄 ROOM RESET | manual reset by {who}{shadow}")
     return jsonify({'ok': True, 'message': '在室狀態已重置'})
 
 
@@ -196,8 +207,20 @@ def get_room_status():
 def get_guests_today():
     """Today's 訪客 / 陌生人 visits from the door shadow (entry + exit time, photo), newest first."""
     if not (dcfg.DOOR_SHADOW and acfg.SHADOW_GUEST_LOG and acfg.SHADOW_GUEST_WEB):
-        return jsonify({"guests": []})
-    return jsonify({"guests": door_logic.guests_today()})
+        return jsonify({"guests": [], "enabled": False})   # the page hides the 今日訪客 section
+    return jsonify({"guests": door_logic.guests_today(), "enabled": True})
+
+
+@app.route('/api/guests/reset', methods=['POST'])
+@login_required
+def reset_guests():
+    """今日訪客 重置 (2026-12-03): guests still counted inside are marked out now; the day's list is kept."""
+    if not (dcfg.DOOR_SHADOW and acfg.SHADOW_GUEST_LOG):
+        return jsonify({'ok': True, 'closed': 0})
+    who = session.get('username') or f"user #{session['user_id']}"
+    n = door_logic.guests_manual_out(who)
+    elog(f"🔄 GUEST RESET | {n} guest(s) still inside marked out by {who} (today's list kept)")
+    return jsonify({'ok': True, 'closed': n})
 
 
 @app.route('/guest-photo/<filename>')
@@ -453,27 +476,32 @@ def get_exit_capture():
     return jsonify({"error": "No exit capture yet"}), 404
 
 
+def _surv_source(source):
+    """'cam1'..'cam4' → logical surveillance id (攝影機 2..5) if it is one of dcfg.SURV_IDS, else None."""
+    if isinstance(source, str) and source.startswith('cam') and source[3:].isdigit():
+        cid = int(source[3:])
+        if cid in dcfg.SURV_IDS:
+            return cid
+    return None
+
+
 @app.route('/api/face/capture-entry')
 @login_required
 def capture_entry_frame():
     """Return a live JPEG from the requested camera source.
-    Query param: ?cam=yolo|cam1|cam2|cam3  (default yolo)
+    Query param: ?cam=yolo|cam1|cam2|cam3|cam4  (default yolo; camN = logical N = 攝影機 N+1)
     Uses per-camera frame buffers (surv_frames / yolo_frame) directly.
     """
     source = request.args.get('cam', 'yolo')
-    buf = None
-    if source == 'yolo':
+    cid = 'yolo' if source == 'yolo' else _surv_source(source)
+    # HIRES_CAPTURE log/on: the same view at full resolution (no web boxes drawn on it); else the web frame
+    buf = capture.hires_view_jpeg(cid) if cid is not None else None
+    if buf is None and source == 'yolo':
         with capture.yolo_lock:
             buf = capture.yolo_frame
-    elif source == 'cam1':
-        with capture.surv_locks[1]:
-            buf = capture.surv_frames.get(1)
-    elif source == 'cam2':
-        with capture.surv_locks[2]:
-            buf = capture.surv_frames.get(2)
-    elif source == 'cam3':
-        with capture.surv_locks[3]:
-            buf = capture.surv_frames.get(3)
+    elif buf is None and cid is not None:
+        with capture.surv_locks[cid]:
+            buf = capture.surv_frames.get(cid)
     if buf is None:
         return jsonify({"error": f"Camera '{source}' not ready"}), 503
     return Response(buf, mimetype='image/jpeg')
@@ -491,8 +519,8 @@ def capture_guide():
         with capture.yolo_lock:
             if capture.yolo_frame is not None:
                 img = cv2.imdecode(np.frombuffer(capture.yolo_frame, np.uint8), cv2.IMREAD_COLOR)
-    elif source in ('cam1', 'cam2', 'cam3'):
-        cid = int(source[-1])
+    elif _surv_source(source) is not None:
+        cid = _surv_source(source)
         with capture.surv_locks[cid]:
             buf = capture.surv_frames.get(cid)
         if buf is not None:
@@ -1124,6 +1152,162 @@ def video_feed_surv(cam_id):
 @login_required
 def cameras_status():
     return jsonify({str(i): capture.surv_online.get(i, False) for i in dcfg.SURV_IDS})
+
+
+# ⚙ 魚缸 standard ranges, one copy for every browser (2026-11-17; tank_ranges.py has the details)
+@app.route('/api/tank-ranges')
+@login_required
+def tank_ranges_get():
+    return jsonify({"tanks": {str(t): r for t, r in tank_ranges.load().items()}, "defaults": tank_ranges.DEFAULTS})
+
+
+@app.route('/api/tank-ranges/<int:tank_id>', methods=['POST'])
+@login_required
+def tank_ranges_save(tank_id):
+    if tank_id not in tank_ranges.TANKS:
+        return jsonify({"error": "unknown tank"}), 404
+    first_copy = request.args.get('only_if_missing') == '1'
+    who = session.get('username') or f"user #{session['user_id']}"
+    try:
+        saved, old, entry = tank_ranges.save(tank_id, request.get_json(silent=True), who, only_if_missing=first_copy)
+    except ValueError as e:
+        return jsonify({"error": str(e)}), 400
+    except OSError as e:
+        log_error("tank_ranges", f"⚠️ RANGES | could not write {tank_ranges.PATH}: {e}")
+        return jsonify({"error": "could not write the settings file"}), 500
+    if saved:
+        how = "first copy from a browser's old local settings" if first_copy else "saved"
+        elog(f"⚙ RANGES | 魚缸 {tank_id} | {tank_ranges.describe(old, entry)} | {how} by {who}")
+    return jsonify({"saved": saved, "ranges": entry})
+
+
+# ── 進出測試 (2026-12-02): scripted entry/exit test runs + accuracy. Read-only towards access control: it only reads
+#    system_events.log / door_shadow_log back after each run (access_test.py has the details). ──
+def _test_who():
+    return session.get('username') or f"user #{session['user_id']}"
+
+
+def _test_scored(t):
+    elog(f"🧪 TEST  | {access_test.describe(t)} | {access_test.describe_result(t)}")
+
+
+def _test_members():
+    """Members for the A / B pickers: display name (what the live log says since 2026-11-06) + face folder."""
+    try:
+        conn = get_db_connection()
+        try:
+            with conn.cursor() as cur:
+                cur.execute("SELECT name, face_folder, is_active FROM authorized_personnel ORDER BY id")
+                rows = cur.fetchall()
+        finally:
+            conn.close()
+        return [{"name": r["name"] if acfg.SHOW_DISPLAY_NAMES else r["face_folder"], "face_folder": r["face_folder"],
+                 "active": bool(r["is_active"])} for r in rows if r.get("face_folder")]
+    except Exception as e:
+        log_error("access_test_members", f"⚠️ TEST  | personnel list unavailable: {type(e).__name__}: {e}")
+        return []
+
+
+def _test_call(fn, *args, **kwargs):
+    try:
+        return jsonify({"trial": fn(*args, **kwargs)})
+    except KeyError:
+        return jsonify({"error": "沒有這筆測試"}), 404
+    except ValueError as e:
+        return jsonify({"error": str(e)}), 400
+    except OSError as e:
+        log_error("access_test_write", f"⚠️ TEST  | could not write {access_test.PATH}: {e}")
+        return jsonify({"error": "無法寫入測試紀錄檔"}), 500
+
+
+@app.route('/test')
+@login_required
+def test_page():
+    return send_file('test.html')
+
+
+@app.route('/api/test/setup')
+@login_required
+def test_setup():
+    return jsonify({"scenarios": access_test.public_scenarios(), "checklist": access_test.CHECKLIST,
+                    "groups": access_test.GROUPS,
+                    "members": _test_members(), "pre_sec": access_test.PRE_SEC})
+
+
+@app.route('/api/test/state')
+@login_required
+def test_state():
+    return jsonify(access_test.state(on_result=_test_scored))
+
+
+@app.route('/api/test/trials', methods=['POST'])
+@login_required
+def test_start():
+    body = request.get_json(silent=True)
+    if not isinstance(body, dict):
+        return jsonify({"error": "請提交測試劇本"}), 400
+    scenario = body.get("scenario")
+    people = body.get("people")
+    if isinstance(scenario, str) and scenario in access_test.CHECKLIST_IDS:
+        roles = access_test.BY_ID[scenario]["roles"]
+        if roles:
+            members = {m["face_folder"]: m for m in _test_members() if m["active"]}
+            chosen = people if isinstance(people, dict) else {}
+            people = {}
+            for role in roles:
+                member = chosen.get(role)
+                folder = member.get("face_folder") if isinstance(member, dict) else None
+                if isinstance(folder, str) and folder in members:
+                    people[role] = members[folder]
+    resp = _test_call(access_test.start, scenario, people, body.get("note"), _test_who())
+    if isinstance(resp, Response):
+        t = resp.get_json()["trial"]
+        elog(f"🧪 TEST  | {access_test.describe(t)} | started by {t['by']}")
+    return resp
+
+
+@app.route('/api/test/trials/<int:tid>/end', methods=['POST'])
+@login_required
+def test_end(tid):
+    return _test_call(access_test.end, tid)
+
+
+@app.route('/api/test/trials/<int:tid>/judge', methods=['POST'])
+@login_required
+def test_judge(tid):
+    body = request.get_json(silent=True) or {}
+    return _test_call(access_test.judge, tid, body.get("manual"), body.get("note"), _test_who())
+
+
+@app.route('/api/test/trials/<int:tid>/evaluate', methods=['POST'])
+@login_required
+def test_reevaluate(tid):
+    return _test_call(access_test.reevaluate, tid)
+
+
+@app.route('/api/test/trials/<int:tid>', methods=['DELETE'])
+@login_required
+def test_delete(tid):
+    resp = _test_call(access_test.delete, tid)
+    if isinstance(resp, Response):
+        t = resp.get_json()["trial"]
+        how = "cancelled" if not t.get("end_ts") else "deleted"
+        elog(f"🧪 TEST  | {access_test.describe(t)} | {how} by {_test_who()}")
+    return resp
+
+
+@app.route('/api/test/export.csv')
+@login_required
+def test_export():
+    state = access_test.state(on_result=_test_scored)
+    checklist = request.args.get("mode") == "checklist"
+    trials = state["trials"]
+    if checklist:
+        trials = [t for t in trials if t["scenario"] in access_test.CHECKLIST_IDS]
+    data = access_test.export_csv(trials)
+    name = f"access_test_{datetime.now().strftime('%Y%m%d_%H%M')}.csv"
+    return Response(data, mimetype='text/csv; charset=utf-8',
+                    headers={'Content-Disposition': f'attachment; filename="{name}"'})
 
 
 @app.route('/')

@@ -6,6 +6,12 @@ EXIT_WINDOW_SEC        = 8    # cam3 "recent" window — only used in log signat
 EXIT_CONFIRM_DELAY_SEC = 15   # wait N sec for presence to clear before logging EXIT
 EXIT_MAX_WAIT_SEC      = 30   # NOTE: practically unreachable — the EXIT_CONFIRM (15 s) branch resolves exit_pending first
 UNKNOWN_COOLDOWN_SEC   = 300  # min sec (5 min) between unknown-person alerts per camera
+# Old live "發現不明人士" Telegram (攝影機 2 track unidentified ≥ UNKNOWN_DEFER_SEC). 11-05..11-10 it fired 19 times; 13 had
+# a member's face read (shadow) within ±30 s or a live ENTER within ±60 s — mostly the member being alerted on. Both
+# real guests on 11-10 were caught by the guest feature (SHADOW_GUEST_*). False (2026-11-10, user OK) = no Telegram,
+# no photo, no "left" message; system_events.log still gets `UNKNOWN | camN | alert off — would send` at the same
+# cooldown. True = old behaviour.
+LIVE_UNKNOWN_ALERT     = False
 
 # ── Occupancy ──────────────────────────────────────────────────────
 STALE_OCCUPANT_SEC = 300  # ถ้าคนไม่ถูก detect นานเกินนี้ → ถือว่าออกไปแล้ว (safety net)
@@ -32,6 +38,11 @@ MIN_STAY_SEC          = 30  # never allow EXIT within N sec of entering
 # (a 30-s ENTER/EXIT flap no longer sends one message per EXIT). DB rows / system_events.log are unchanged.
 # 0 = off (old behaviour: every EXIT and every non-work-hours ENTER is sent).
 PERSON_NOTIFY_COOLDOWN_SEC = 600
+# 2026-12-03 (user asked): ENTER Telegram also during work hours (ACTIVE_START–ACTIVE_END, 08:00–17:00).
+# Until then an authorized ENTER in work hours went to the dashboard / DB only, while every EXIT was sent, so the
+# chat showed "離開" with no "進入". Notification only — no ENTER/EXIT decision changes; the per-person cooldown
+# above still applies. False = old behaviour.
+NOTIFY_ENTER_IN_WORK_HOURS = True
 
 # ── Phase flags (safe rollout, see AGENTS.md §11) ──
 # ZONE_ENFORCE / PENDING_ENTER: NOT IMPLEMENTED — only printed in logs; changing them has NO effect.
@@ -50,14 +61,23 @@ CAM1_BLOCK_PERSISTENT_UNKNOWN_ONLY = False
 # False = log-only: every live EXIT and every gated ENTER gets a "🚧 GATE | name | …" line in system_events.log
 # (ok / would hold / not checked), and a "would hold" is followed until it is clear what enforcing would have done
 # ("… then: …"). The gate needs a healthy door monitor since the reference time, else the old rule decides.
-LIVE_EXIT_NEEDS_DOOR  = False  # G1: an EXIT (door / exit-zone / absence paths, stale cleanup) only after a door opening
+LIVE_EXIT_NEEDS_DOOR  = True   # G1: an EXIT (door / exit-zone / absence paths, stale cleanup) only after a door opening
                                #     since the last INSIDE sighting (攝影機 2 / 4 / 1); stale cleanup without one waits
-                               #     LIVE_GATE_NO_DOOR_STALE_SEC unseen (silent EXIT, like the desk timeout)
+                               #     LIVE_GATE_NO_DOOR_STALE_SEC unseen (silent EXIT, like the desk timeout).
+                               #     ENFORCED 2026-11-13 (user "เปิด ⭐ ออก"): log-only 11-08..11-12 had 3 "would hold",
+                               #     2 ended "seen again" (fake EXITs avoided), 0 real exits held. False = log-only again.
 LIVE_ENTER_NEEDS_DOOR = False  # G2: an ENTER resting on 攝影機 3 alone (cam2 solo, cam1+cam2 cross) only with a door
                                #     opening at / after that read; cam1 solo (攝影機 2) and yolo solo are inside cameras
 LIVE_GATE_TOL_SEC     = 5      # slack between sighting times (stamped after face-rec) and door samples
 LIVE_GATE_NO_DOOR_STALE_SEC = 3600  # G1: no door opening → "left" only after N s with no camera seeing them
 LIVE_GATE_FOLLOW_SEC  = 60     # G2: an ENTER hold ends ("no ENTER") once 攝影機 3 has not seen them for N s
+# 🧪 LEAVE (2026-12-03, LOG-ONLY, never changes a decision): 攝影機 2 looks INTO the room, so it also reads the faces of
+# people walking OUT, and a 'cam1 solo' ENTER can rest on them (12-03 /test trial 35: ENTER 17:37:19, 4 s after the
+# person had left through door #36). True = every 'cam1 solo' ENTER gets a "🧪 LEAVE | name | ENTER (cam1 solo): …"
+# line in system_events.log (ok / would hold / not checked: door_gate.leaving_check — a door opening around the ENTER and
+# no inside sighting after it shut) and is followed for LIVE_GATE_FOLLOW_SEC → one "… then: …" line (seen inside →
+# the ENTER was right / no inside sighting → walked out / EXIT by the old rule). False = no lines.
+LIVE_ENTER_LEAVING_LOG = True
 
 # ── Names (2026-11-06, user OK) ──
 # detector.py / notifications.py imported access_rules_cache by value (fc52ca9 module split), so they always saw []:
@@ -67,7 +87,16 @@ ENFORCE_ACCESS_WINDOWS = False  # access_start–access_end + is_active → "una
                                 # authorized (as before, a 🧪 line says who would not be): the DB windows are not right
                                 # yet (std2 08:00–17:00 would be flagged every evening)
 
-CAM_LABELS = {1: "入口", 2: "室內", 3: "出口", 'yolo': "全景"}
+CAM_LABELS = {1: "入口", 2: "室內", 3: "出口", 4: "室內高處", 'yolo': "全景"}
+
+# ── 攝影機 5 (logical 4, 2026-11-14, user: an inside camera — "still inside" + boxes + faces + strangers, never an
+# ENTER on its own). High in the recess left of the door (seen walking in), looking down over the whole room; the
+# open door partly covers it. Its YOLO + face reads always run (web boxes, tuning_log.txt, detailed_log.txt).
+# True = every person it identifies goes to update_sighting as an INSIDE camera: the absence path, stale cleanup
+# and the G1 door gate count it as "seen inside" (keeps someone it sees from a fake EXIT); no ENTER rule reads it.
+# False = log-only: a "🧪 CAM5" line in detailed_log.txt says who it would have sighted. Turn on after 2–3 days of
+# those lines (are its names right? faces from above are harder). False changes nothing: no cam-4 sighting exists.
+CAM5_LIVE_SIGHTINGS = False
 
 # ── Door-zone substitutes (cameras that can't use zones.json polygons) ──
 # cam1 (入口) ส่องระดับเอวขึ้นไป — ไม่เห็นพื้น จึงใช้ foot-point polygon ไม่ได้
@@ -100,6 +129,14 @@ SHADOW_CAM2_MAX_YAW        = 35     # 攝影機 2 starts an exit check only for 
 SHADOW_CAM2_MAX_PITCH      = 35     #   detection/config.py) that looks at it (user rule 2026-10-31); anyone else
                                     #   in its view is only tracked and counted (inside evidence, never an exit)
 SHADOW_SETTLE_SEC          = 1.0    # door shut for N s → 攝影機 2/4 sightings prove "inside" (core principle)
+# 攝影機 5 in the shadow (2026-11-14). The reader always tracks / reads it (detection/config.py SHADOW_CAM5_READ:
+# web names, READ / TRACK / COUNT lines). True = it is an INSIDE camera like 攝影機 2/4: with the door shut ≥
+# SHADOW_SETTLE_SEC its sightings keep EXIT T away, confirm a pending ENTER, cancel an EXIT D candidate; a frontal read
+# of someone counted outside → CORRECT (silent); its clear stranger faces count for guests (訪客 / 陌生人, incl. the
+# late-stranger Telegram). Never an ENTER of its own. False = READ lines say "log-only", nothing else changes.
+SHADOW_CAM5_INSIDE         = False
+SHADOW_CAM5_MAX_YAW        = 35     # CORRECT from 攝影機 5 only for a face looking at it (|yaw|, |pitch| ≤ N°), like
+SHADOW_CAM5_MAX_PITCH      = 35     #   攝影機 2: it looks down, side-on or steep faces match the wrong member too easily
 SHADOW_ENTER_CONFIRM_GROWTH = 1.25  # PENDING ENTER confirmed while the door is open if the 攝影機 4 track grew ×N (walked in)
 SHADOW_PENDING_AFTER_CLOSE_SEC = 20 # … otherwise needs an inside sighting within N s after the door shut, else NOENTER
 SHADOW_PENDING_MAX_SEC     = 120    # … and never waits longer than N s (door propped open)
@@ -112,7 +149,19 @@ SHADOW_DOOR_OPEN_MAX_SEC   = 60     # EXIT D: door propped open → stop waiting
 SHADOW_EXIT_NEEDS_CAM3     = False
 SHADOW_CAM3_OUT_PRE_SEC    = 1.5    # … a 攝影機 3 person box from N s before the door counted as shut (its last frames)
 SHADOW_CAM3_OUT_POST_SEC   = 5      # … up to N s after it (an entrant passed 攝影機 3 ≈ 3 s before the shut)
+# EXIT O (2026-12-03): a frontal 攝影機 3 read of someone the shadow has inside, door shut, and a door opening since their
+# last inside-proving sighting → they went out through it. Before, that read was only a HINT ("missed EXIT?") and they
+# stayed inside until EXIT T (60 min) — on the 12-03 /test runs, people who left without a frontal near-door 攝影機 2 read
+# came back with no ENTER. Replay 11-08..12-03 (camera-swap days left out): 33 such reads (per person and door opening),
+# 27 never seen inside again before the next opening, 5 seen inside again with no opening seen (all 12-03 test runs:
+# quick re-entries / the classroom door → EXIT O then a silent CORRECT), 1 without an opening (HINT only).
+# True = EXIT O in the shadow (log-only like every shadow decision); False = the HINT says "would EXIT O".
+SHADOW_EXIT_CAM3_READ      = True
 SHADOW_TIMEOUT_MIN         = 60     # EXIT T: no read/presence anywhere for N minutes
+# 重置 on the web also resets the shadow (2026-12-03). Before, /api/room/reset cleared only the live system: on the 12-03
+# /test runs the shadow kept the testers "inside", so the next ENTER of a scenario never came. True = door_logic.room_reset:
+# everyone inside / pending → outside, one RESET line each (not an EXIT, no notify). False = the shadow ignores 重置.
+SHADOW_FOLLOW_ROOM_RESET   = True
 SHADOW_NIGHT_CLOSE         = "03:00"  # EXIT N: close everyone still inside once a night
 SHADOW_STATE_LOG_SEC       = 600    # STATE heartbeat line every N s
 # Guests (2026-11-05): after each door opening, the 攝影機 4 "in" tracks whose face is clearly nobody in faces_db
@@ -132,3 +181,11 @@ SHADOW_GUEST_NOTIFY        = True   # False = GUEST lines say "would (off: …)"
 SHADOW_GUEST_NOTIFY_COOLDOWN_SEC = 600  # one message per face group per N s
 SHADOW_GUEST_MEMBER_RECENT_MIN   = 30   # a member read / seen inside within N min counts as "inside" (→ 訪客)
 SHADOW_GUEST_WEB           = True   # /api/guests/today + the 今日訪客 list on index.html
+# 2026-11-13: a non-member who came in ALONE got no alert. At 攝影機 4 the faces were small or side-on (28–46 px),
+# while 攝影機 3 had a 97 px and 攝影機 2 a 205 px frontal face (user test, 15:29).
+# Replay 10-30..11-13 (100 openings): 攝影機 2 adds a clear stranger face to 6 more openings, 3 with no member around.
+# Before 11-13, all 4 "stranger face inside, no guest recorded" hints had a member inside, so 0 late alerts.
+SHADOW_GUEST_CAM2_AFTER_SHUT = True  # also a clear stranger face at 攝影機 2 in a track that started at the opening and
+                                     # was still seen after the shut (used only when 攝影機 4 had none)
+SHADOW_GUEST_LATE_STRANGER   = True  # a clear stranger face inside (door shut), no guest recorded, no member inside
+                                     # → 陌生人 row + Telegram "發現陌生人在實驗室內" (max one per 10 min). False = GUESTHINT only

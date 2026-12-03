@@ -184,7 +184,7 @@ check("sighting while the door was open (closed after it) → True", v is True, 
 v, why = dg.exit_check(T, T - 22, T - 300)
 check("door closed 3 s before the sighting (within LIVE_GATE_TOL_SEC) → True", v is True, why)
 v, why = dg.exit_check(T, 0, T - 28)
-check("the opening they came in through does not count", v is False, why)
+check("an opening that started before they were known inside does not count", v is False, why)
 dg.on_door(True, T - 2, 13)
 v, why = dg.exit_check(T, T - 10, T - 300)
 check("door open right now → True", v is True and "still open" in why, why)
@@ -209,7 +209,7 @@ check("… so an older sighting is not checked", v is None, why)
 dg._reset_for_tests()
 dg.heartbeat(T - 500, True)
 dg.heartbeat(T - 496.5, True)
-v, why = dg.exit_check(T - 400, T - 498, 0)
+v, why = dg.exit_check(T - 400, T - 498, T - 498)
 check("monitor silent > 3 s → not checked", v is None and "no door-monitor sample" in why, why)
 dg.heartbeat(T - 399, True)
 check("samples again after a gap → a new run", dg._health['ok_since'] == T - 399)
@@ -376,9 +376,11 @@ for _ in range(20):
 then = gate_lines("then:")
 check("log-only: corridor, no door → the old rule's EXIT ends it: 'never entered'",
       any("ENTER (cam2 solo) then: EXIT by the old rule" in x and "never entered" in x for x in then), then)
-check("… that EXIT has its own verdict", gate_lines("EXIT (absence): would hold"), gate_lines())
-check("… and is followed from the ENTER time (no inside sighting), not closed as '60 min unseen' at once",
-      not gate_lines("min unseen") and st.person_state['E'].get('gate_exit', {}).get('ref', 0) > 0, gate_lines())
+check("… that EXIT has its own verdict: not checked (no inside-camera sighting since a 攝影機3-only ENTER)",
+      gate_lines("EXIT (absence): not checked — no inside-camera sighting"), gate_lines())
+check("… so nothing is followed for it (no 'would hold', no '60 min unseen')",
+      not gate_lines("EXIT (absence): would hold") and not gate_lines("min unseen")
+      and 'gate_exit' not in st.person_state['E'], gate_lines())
 
 fresh()
 st.person_state['E'] = person('E', False, seen={2: 3})
@@ -443,6 +445,111 @@ check("monitor not started → old rule (ENTER) + 'not checked'",
       len(enters('E')) == 1 and gate_lines("ENTER (cam2 solo): not checked"), LOG)
 check("no errors in part D", not ERRS, ERRS)
 
+# ═══ L. 🧪 LEAVE: 'cam1 solo' ENTER of someone walking out (2026-12-03, log-only) ═══
+print("== L. LEAVE (log-only) ==")
+
+
+def leave_lines(sub=""):
+    return [x for x in LOG if x.startswith("🧪 LEAVE") and sub in x]
+
+
+def follow(secs, step=3):
+    for _ in range(int(secs // step)):
+        adv(step)
+        tick()
+
+
+fresh()
+st.person_state['F'] = person('F', False, seen={1: 2})
+tick()
+check("cam1 solo, no door opening → ENTER + 'ok — no door opening around the ENTER'",
+      len(enters('F')) == 1 and LOG[0] == "🚪 ENTER | F | cam1 solo"
+      and leave_lines("ENTER (cam1 solo): ok — no door opening around the ENTER"), LOG)
+st.update_sighting('F', 'F', 'yolo', 0.7)
+follow(63)
+check("… nothing new within 60 s → no 'then' line", not leave_lines("then:"), leave_lines())
+# trial 35 (12-03 17:37): 攝影機2 read them walking to the door, door #36 opened, ENTER 4 s after it shut
+fresh(exit_flag=True)
+door(8, 4, n=36)
+st.person_state['W'] = person('W', False, seen={1: 6})
+tick()
+check("trial 35: door opened 8 s before, last 攝影機2 sighting during it → ENTER still happens (log-only)",
+      len(enters('W')) == 1 and st.person_state['W']['inside'])
+check("… 'would hold — door #36 … walking out?'",
+      leave_lines("ENTER (cam1 solo): would hold — door #36") and leave_lines("walking out?"), leave_lines())
+follow(63)
+check("… G1 holds the EXIT (as on 12-03); after 60 s: 'if enforced: no ENTER (walked out)'",
+      not exits('W') and leave_lines("then: no inside sighting for 60s after the door shut")
+      and leave_lines("if enforced: no ENTER (walked out)"), leave_lines())
+fresh()
+door(8, 4, n=36)
+st.person_state['W'] = person('W', False, seen={1: 6})
+tick()
+follow(63)
+check("same with G1 log-only: the old rule EXITs → 'then: EXIT by the old rule … door #36 … would have stopped'",
+      len(exits('W')) == 1 and leave_lines("then: EXIT by the old rule") and leave_lines("would have stopped"),
+      leave_lines())
+fresh()
+door(8, 4, n=36)
+st.person_state['W'] = person('W', False, seen={1: 6})
+tick()
+adv(3)
+st.update_sighting('W', 'W', 'yolo', 0.7)
+tick()
+check("would hold, then 攝影機1 sees them after the shut → 'the ENTER was right (if enforced: ENTER 3s late)'",
+      leave_lines("then: seen inside") and leave_lines("the ENTER was right (if enforced: ENTER 3s late)"), leave_lines())
+fresh()
+door(3, n=37)                                          # still open
+st.person_state['W'] = person('W', False, seen={1: 1})
+tick()
+check("door still open at the ENTER → 'would hold — door #37 … still open'",
+      leave_lines("would hold — door #37") and leave_lines("still open"), leave_lines())
+fresh()
+st.person_state['F'] = person('F', False, seen={1: 2})
+tick()
+adv(10)
+door(0, n=38)
+adv(4)
+dg.on_door(False, CLOCK[0])
+follow(63)
+check("no door at the ENTER, door #38 10 s later, never seen inside again → the old rule's EXIT line names it",
+      leave_lines("then: EXIT by the old rule") and leave_lines("door #38 in between → an ENTER/EXIT pair"), leave_lines())
+fresh(healthy_ago=None)
+st.person_state['F'] = person('F', False, seen={1: 2})
+tick()
+check("monitor not started → 'not checked'", leave_lines("ENTER (cam1 solo): not checked"), LOG)
+fresh()
+st.person_state['G'] = person('G', False, seen={'yolo': 2})
+st.person_state['E'] = person('E', False, seen={2: 3})
+tick()
+check("yolo solo / cam2 solo ENTERs get no LEAVE line", len(enters()) == 2 and not leave_lines(), LOG)
+acfg.LIVE_ENTER_LEAVING_LOG = False
+fresh()
+door(8, 4, n=36)
+st.person_state['W'] = person('W', False, seen={1: 6})
+tick()
+follow(63)
+off_calls = list(CALLS)
+acfg.LIVE_ENTER_LEAVING_LOG = True
+check("flag off → no LEAVE lines", not leave_lines(), LOG)
+fresh()
+door(8, 4, n=36)
+st.person_state['W'] = person('W', False, seen={1: 6})
+tick()
+follow(63)
+check("flag on = the same decisions, DB calls and notifications as flag off (log-only)", CALLS == off_calls,
+      (CALLS, off_calls))
+_lc = dg.leaving_check
+dg.leaving_check = lambda *a: 1 / 0
+fresh()
+st.person_state['F'] = person('F', False, seen={1: 2})
+tick()
+dg.leaving_check = _lc
+check("a failing check never stops the ENTER (one error logged)",
+      len(enters('F')) == 1 and len(ERRS) == 1 and "LEAVE" in ERRS[0], ERRS)
+ERRS.clear()
+check("no errors in part L", not ERRS, ERRS)
+
 # ═══ E. stale cleanup (state._cleanup_stale_occupants) ═══════════════════════════
 print("== E. stale cleanup ==")
 
@@ -491,6 +598,82 @@ st._cleanup_stale_occupants()
 check("log-only: stale EXIT ends a followed ENTER ('never entered')",
       gate_lines("ENTER (cam2 solo) then: stale EXIT") and "never entered" in gate_lines("then: stale")[0], LOG)
 check("no errors in part E", not ERRS, ERRS)
+
+# ═══ H. G1 measures from "known inside" (2026-11-07) ═════════════════════════════
+# Measured from the ENTER time, 97 of 104 ENTERs from 攝影機 3 alone (10-31..11-05, corridor passers-by, no door
+# opening at all) got "would hold" → with G1 enforced they would have sat "inside" until the next opening (median
+# 49 min); and the opening a real entrant came in through counted as the one they left by.
+print("== H. G1 known inside ==")
+T = CLOCK[0]
+dg._reset_for_tests()
+dg._health.update(hb=T, ok_since=T - 3600, why="")
+v, why = dg.exit_check(T, T - 40, 0)
+check("no inside sighting since an ENTER from 攝影機3 alone → not checked (G2's question)",
+      v is None and "no inside-camera sighting" in why, why)
+dg.on_door(True, T - 60, 21)
+dg.on_door(False, T - 52)
+v, why = dg.exit_check(T, T - 50, T - 50)
+check("first inside sighting 2 s after the entry opening shut → that opening does not count", v is False, why)
+v, why = dg.exit_check(T, T - 50, T - 70)
+check("… known inside before it opened → it counts", v is True and "door #21" in why, why)
+s = {'gate_in_from': 0.0}
+check("note_inside_from: a sighting from before the ENTER is not 'inside'",
+      dg.note_inside_from(s, T - 100, T - 90) == 0.0 and s['gate_in_from'] == 0.0)
+check("… the first sighting after the ENTER is", dg.note_inside_from(s, T - 80, T - 90) == T - 80)
+check("… and it stays the first one", dg.note_inside_from(s, T - 10, T - 90) == T - 80)
+check("… one set at the ENTER is kept", dg.note_inside_from({'gate_in_from': T - 95}, T - 10, T - 90) == T - 95)
+
+fresh()
+st.person_state['F'] = person('F', False, seen={1: 2})
+tick()
+check("cam1 solo ENTER: known inside since that 攝影機2 sighting",
+      st.person_state['F']['inside'] and st.person_state['F']['gate_in_from'] == CLOCK[0] - 2)
+fresh()
+st.person_state['E'] = person('E', False, seen={2: 3})
+tick()
+check("cam2 solo ENTER (攝影機3 alone): not known inside yet", st.person_state['E']['gate_in_from'] == 0.0)
+
+fresh(exit_flag=True)
+st.person_state['E'] = person('E', False, seen={2: 3})
+tick()
+for _ in range(20):
+    adv(3)
+    tick()
+check("G1 enforced, corridor passer-by (no inside sighting, no door): EXIT as before, not held",
+      len(exits('E')) == 1 and not st.person_state['E']['inside'] and not gate_lines("HELD"), gate_lines())
+check("… verdict 'not checked — no inside-camera sighting'",
+      gate_lines("EXIT (absence): not checked — no inside-camera sighting"), gate_lines())
+
+fresh(exit_flag=True)
+st.person_state['E'] = person('E', False, seen={2: 3})
+tick()
+st.person_state['E']['last_seen'][2] = CLOCK[0] - 400
+st._cleanup_stale_occupants()
+check("G1 enforced, stale cleanup of a corridor ENTER: EXIT as before ('not checked')",
+      not st.person_state['E']['inside'] and stale_db() and gate_lines("EXIT (stale): not checked"), LOG)
+
+fresh()
+st.person_state['R'] = person('R', False, seen={2: 1})
+tick()                                         # cam2 solo ENTER at t0
+t0 = CLOCK[0]
+adv(2)
+door(0, n=22)                                  # the door opens…
+tick()
+adv(4)
+dg.on_door(False, CLOCK[0])                    # …and shuts
+tick()
+adv(1)
+st.update_sighting('R', 'R', 3, 0.40)          # 攝影機4 sees them inside
+tick()
+check("real entrant: the first inside sighting after the ENTER (攝影機4) = known inside",
+      st.person_state['R']['gate_in_from'] == t0 + 7, st.person_state['R'].get('gate_in_from'))
+for _ in range(20):
+    adv(3)
+    tick()
+ex = gate_lines("EXIT (absence)")
+check("… sits unseen, the old rule EXITs them; G1 'would hold' — the opening they came in by (#22) does not count",
+      len(exits('R')) == 1 and len(ex) == 1 and "would hold" in ex[0] and "#22" not in ex[0], gate_lines())
+check("no errors in part H", not ERRS, ERRS)
 
 # ═══ F. a broken gate never stops a decision ═════════════════════════════════════
 print("== F. errors ==")
@@ -624,7 +807,7 @@ def run_ticks(mod, states, n=4):
     final = {ff: {k: (round(v) if isinstance(v, float) else (v is None) if k == 'entered_at' else v)
                   for k, v in s.items() if not k.startswith('gate_') and k not in ('last_seen', 'last_confidence')}
              for ff, s in st.person_state.items()}
-    return [c for c in CALLS], [x for x in LOG if not x.startswith("🚧")], final, list(ERRS)
+    return [c for c in CALLS], [x for x in LOG if not x.startswith(("🚧", "🧪 LEAVE"))], final, list(ERRS)
 
 
 old_sm = None

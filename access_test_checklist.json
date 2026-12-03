@@ -1,0 +1,440 @@
+[
+  {
+    "id": "S-01",
+    "title": "成員從主門進入並坐下",
+    "kind": "進入",
+    "participants": "個人",
+    "steps": [
+      "成員在走廊開門、走進室內、走到座位坐下；操作者記錄開門時間"
+    ],
+    "recommended_runs": 5,
+    "expected_behavior": "攝影機 3 先辨識、攝影機 4 確認；在室名單出現姓名；出入紀錄新增一筆「進入」；Telegram 收到進入通知",
+    "diagnostics": "tuning_log.txt 看攝影機 3、4 相似度；system_events.log 看進入事件",
+    "reference": "D-13",
+    "roles": [
+      "A"
+    ],
+    "pre": "A_out",
+    "wait": 45,
+    "expect": [
+      [
+        "ENTER",
+        "A"
+      ]
+    ],
+    "guests": {},
+    "guest_out": 0,
+    "review": "確認攝影機 3 先辨識、攝影機 4 確認；在室名單及歷史紀錄正確，並收到 Telegram 進入通知。"
+  },
+  {
+    "id": "S-02",
+    "title": "進入後約 30 秒又離開",
+    "kind": "離開",
+    "participants": "個人",
+    "steps": [
+      "進入後立刻開門離開，間隔約 30 秒"
+    ],
+    "recommended_runs": 3,
+    "expected_behavior": "產生「進入」與「離開」兩筆，停留時間約 30 秒，不被當成誤判",
+    "diagnostics": "system_events.log 看門禁閘門判斷",
+    "reference": "C-05",
+    "roles": [
+      "A"
+    ],
+    "pre": "A_out",
+    "wait": 90,
+    "expect": [
+      [
+        "ENTER",
+        "A"
+      ],
+      [
+        "EXIT",
+        "A"
+      ]
+    ],
+    "guests": {},
+    "guest_out": 0,
+    "review": "確認實際停留約 30 秒，且進出紀錄符合本次動作。"
+  },
+  {
+    "id": "S-03",
+    "title": "兩人先後進入（間隔 5–10 秒）",
+    "kind": "進入",
+    "participants": "多人",
+    "steps": [
+      "甲先進入，隔 5–10 秒乙進入"
+    ],
+    "recommended_runs": 3,
+    "expected_behavior": "兩人各一筆進入，姓名不互換，在室人數 2",
+    "diagnostics": "攝影機 4 畫面與追蹤編號",
+    "reference": "C-11",
+    "roles": [
+      "A",
+      "B"
+    ],
+    "pre": "AB_out",
+    "wait": 45,
+    "expect": [
+      [
+        "ENTER",
+        "A"
+      ],
+      [
+        "ENTER",
+        "B"
+      ]
+    ],
+    "guests": {},
+    "guest_out": 0,
+    "review": "甲 A 先進入，乙 B 隔 5–10 秒；確認在室名單有兩位正確成員。"
+  },
+  {
+    "id": "S-04",
+    "title": "兩人並肩同時進入",
+    "kind": "進入",
+    "participants": "多人",
+    "steps": [
+      "兩人並肩一起開門走入"
+    ],
+    "recommended_runs": 3,
+    "expected_behavior": "兩人各一筆進入，人數 2，不漏人",
+    "diagnostics": "攝影機 4 人體框數量",
+    "reference": "A-06",
+    "roles": [
+      "A",
+      "B"
+    ],
+    "pre": "AB_out",
+    "wait": 45,
+    "expect": [
+      [
+        "ENTER",
+        "A"
+      ],
+      [
+        "ENTER",
+        "B"
+      ]
+    ],
+    "guests": {},
+    "guest_out": 0,
+    "review": "A、B 並肩同時進入；確認在室名單有兩位正確成員。"
+  },
+  {
+    "id": "S-05",
+    "title": "成員帶訪客進入",
+    "kind": "進入",
+    "participants": "多人",
+    "steps": [
+      "成員與未註冊者一起進入"
+    ],
+    "recommended_runs": 3,
+    "expected_behavior": "成員進入；另一人記為「訪客」，名單有照片與同行成員",
+    "diagnostics": "guests_today.json、door_shadow_log.txt",
+    "reference": "D-15",
+    "roles": [
+      "A"
+    ],
+    "pre": "A_out",
+    "wait": 60,
+    "expect": [
+      [
+        "ENTER",
+        "A"
+      ]
+    ],
+    "guests": {
+      "訪客": 1
+    },
+    "guest_out": 0,
+    "review": "確認今日訪客有照片，並列出同行成員。",
+    "strict_others": true
+  },
+  {
+    "id": "S-06",
+    "title": "陌生人單獨進入",
+    "kind": "進入",
+    "participants": "個人",
+    "steps": [
+      "未註冊者單獨進入，室內無成員（需先通知組員）"
+    ],
+    "recommended_runs": 2,
+    "expected_behavior": "立即 Telegram 傳照片，網頁出現紅色警示框",
+    "diagnostics": "Telegram 與 system_events.log",
+    "reference": "D-15",
+    "roles": [],
+    "pre": "nobody_in",
+    "wait": 60,
+    "expect": [],
+    "guests": {
+      "陌生人": 1
+    },
+    "guest_out": 0,
+    "review": "確認收到有照片的 Telegram 陌生人通知，且首頁出現紅色警示。",
+    "strict_others": true
+  },
+  {
+    "id": "S-07",
+    "title": "背對鏡頭、低頭或戴口罩進入",
+    "kind": "進入",
+    "participants": "個人",
+    "steps": [
+      "成員低頭看手機或戴口罩進入"
+    ],
+    "recommended_runs": 3,
+    "expected_behavior": "辨識成功或拒絕，不認錯；成員不被記成陌生人",
+    "diagnostics": "tuning_log.txt 臉大小與清晰度",
+    "reference": "D-16",
+    "roles": [
+      "A"
+    ],
+    "pre": "A_out",
+    "wait": 45,
+    "expect": [],
+    "guests": {},
+    "guest_out": 0,
+    "review": "檢查辨識畫面或調校日誌，確認 A 被正確辨識或拒絕，且未被判成陌生人或其他成員。",
+    "optional_enter": true,
+    "strict_others": true
+  },
+  {
+    "id": "S-09",
+    "title": "成員開門離開（主門）",
+    "kind": "離開",
+    "participants": "個人",
+    "steps": [
+      "成員坐在室內，起身開門離開，記錄開門時間"
+    ],
+    "recommended_runs": 5,
+    "expected_behavior": "門偵測確認開門；出入紀錄新增「離開」；名單移除該人",
+    "diagnostics": "door_shadow_log.txt 與截圖",
+    "reference": "D-11",
+    "roles": [
+      "A"
+    ],
+    "pre": "A_in",
+    "wait": 90,
+    "expect": [
+      [
+        "EXIT",
+        "A"
+      ]
+    ],
+    "guests": {},
+    "guest_out": 0,
+    "review": "確認有本次主門開啟紀錄，且首頁在室名單已移除 A。"
+  },
+  {
+    "id": "S-10",
+    "title": "成員坐著不動 5 分鐘",
+    "kind": "無事件",
+    "participants": "個人",
+    "steps": [
+      "成員在座位區不動 5 分鐘（含只打字）"
+    ],
+    "recommended_runs": 3,
+    "expected_behavior": "不產生離開；名單維持在室",
+    "diagnostics": "system_events.log 看閘門「暫緩」",
+    "reference": "D-10",
+    "roles": [
+      "A"
+    ],
+    "pre": "A_in",
+    "wait": 30,
+    "expect": [],
+    "guests": {},
+    "guest_out": 0,
+    "review": "確認 A 坐著滿 5 分鐘，且在室名單持續保留 A。",
+    "min_run": 300
+  },
+  {
+    "id": "S-11",
+    "title": "盲區坐 30 分鐘後再出現",
+    "kind": "無事件",
+    "participants": "個人",
+    "steps": [
+      "成員坐在鏡頭看不到處 30 分鐘後走出"
+    ],
+    "recommended_runs": 2,
+    "expected_behavior": "離開判定暫緩，人再出現即取消；在室狀態不中斷",
+    "diagnostics": "攝影機 1、5 畫面與閘門日誌",
+    "reference": "C-06",
+    "roles": [
+      "A"
+    ],
+    "pre": "A_in",
+    "wait": 30,
+    "expect": [],
+    "guests": {},
+    "guest_out": 0,
+    "review": "確認 A 在盲區停留 30 分鐘後重新出現，在室狀態不中斷。",
+    "min_run": 1800
+  },
+  {
+    "id": "S-12",
+    "title": "從教室側門離開",
+    "kind": "離開",
+    "participants": "個人",
+    "steps": [
+      "成員從側門離開（無攝影機）"
+    ],
+    "recommended_runs": 2,
+    "expected_behavior": "暫緩，60 分鐘無人看到才結案，不立即記為離開",
+    "diagnostics": "system_events.log 看 60 分鐘結案",
+    "reference": "D-12",
+    "roles": [
+      "A"
+    ],
+    "pre": "A_in",
+    "wait": 3660,
+    "expect": [
+      [
+        "EXIT",
+        "A"
+      ]
+    ],
+    "guests": {},
+    "guest_out": 0,
+    "review": "確認 A 從教室側門出去、主門未開，且系統約 60 分鐘後才結案。"
+  },
+  {
+    "id": "S-13",
+    "title": "一人離開、另一人同時進入",
+    "kind": "進入",
+    "participants": "多人",
+    "steps": [
+      "甲開門離開的同時乙進入"
+    ],
+    "recommended_runs": 3,
+    "expected_behavior": "甲一筆離開、乙一筆進入，身分不沿用",
+    "diagnostics": "追蹤編號與兩台門板攝影機",
+    "reference": "C-03",
+    "roles": [
+      "A",
+      "B"
+    ],
+    "pre": "A_in_B_out",
+    "wait": 90,
+    "expect": [
+      [
+        "EXIT",
+        "A"
+      ],
+      [
+        "ENTER",
+        "B"
+      ]
+    ],
+    "guests": {},
+    "guest_out": 0,
+    "review": "甲 A 離開、乙 B 同時進入；確認兩人身分沒有互換。"
+  },
+  {
+    "id": "S-14",
+    "title": "兩人同時離開",
+    "kind": "離開",
+    "participants": "多人",
+    "steps": [
+      "兩人一起開門離開"
+    ],
+    "recommended_runs": 3,
+    "expected_behavior": "兩人各一筆離開，名單變空",
+    "diagnostics": "system_events.log",
+    "reference": "C-04",
+    "roles": [
+      "A",
+      "B"
+    ],
+    "pre": "AB_in",
+    "wait": 90,
+    "expect": [
+      [
+        "EXIT",
+        "A"
+      ],
+      [
+        "EXIT",
+        "B"
+      ]
+    ],
+    "guests": {},
+    "guest_out": 0,
+    "review": "確認兩人同時離開，且在室名單變空。"
+  },
+  {
+    "id": "S-15",
+    "title": "門被打開但無人進出",
+    "kind": "無事件",
+    "participants": "不限",
+    "steps": [
+      "只開關門，無人進出，重複 5 次"
+    ],
+    "recommended_runs": 5,
+    "expected_behavior": "只記錄開關門截圖，不產生進出",
+    "diagnostics": "door_shadow_log.txt",
+    "reference": "D-01",
+    "roles": [],
+    "pre": "",
+    "wait": 30,
+    "expect": [],
+    "guests": {},
+    "guest_out": 0,
+    "review": "確認 5 次開關門都有對應記錄或截圖，且無人穿越。",
+    "strict_others": true,
+    "door_cycles": 5,
+    "strict_events": true
+  },
+  {
+    "id": "S-16",
+    "title": "走到門口又折返",
+    "kind": "無事件",
+    "participants": "個人",
+    "steps": [
+      "成員走到門邊但不開門就折返"
+    ],
+    "recommended_runs": 3,
+    "expected_behavior": "不產生進入或離開",
+    "diagnostics": "攝影機 2、4 與閘門日誌",
+    "reference": "D-10",
+    "roles": [
+      "A"
+    ],
+    "pre": "A_in",
+    "wait": 40,
+    "expect": [],
+    "guests": {},
+    "guest_out": 0,
+    "strict_others": true,
+    "strict_events": true
+  },
+  {
+    "id": "S-17",
+    "title": "多人在室，其中一人離開",
+    "kind": "離開",
+    "participants": "多人",
+    "steps": [
+      "三人在室，一人開門離開"
+    ],
+    "recommended_runs": 3,
+    "expected_behavior": "名單只移除該人，其他人仍在室",
+    "diagnostics": "在室名單與 system_events.log",
+    "reference": "C-11",
+    "roles": [
+      "A",
+      "B",
+      "C"
+    ],
+    "pre": "ABC_in",
+    "wait": 90,
+    "expect": [
+      [
+        "EXIT",
+        "A"
+      ]
+    ],
+    "guests": {},
+    "guest_out": 0,
+    "review": "A 離開，B、C 留在室內；確認在室名單只移除 A。"
+  }
+]

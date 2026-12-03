@@ -92,7 +92,7 @@ def main():
     ap.add_argument("--show", type=int, default=0, help="จบแล้วพิมพ์ N บรรทัดสุดท้ายของ log ขึ้นหน้าจอให้ตรวจทันที")
     args = ap.parse_args()
 
-    mapping, devices = get_calibrated_indices(auto_calibrate=False)
+    mapping, devices = get_calibrated_indices(auto_calibrate=False, backend='msmf')   # opened with CAP_MSMF below
 
     # ── --list: พิมพ์แผนที่แล้วจบ ──
     if args.list:

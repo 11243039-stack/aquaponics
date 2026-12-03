@@ -10,8 +10,10 @@ from .camera_utils import get_calibrated_indices
 from .log_utils import dprint, iprint, elog, log_error
 from . import config
 from . import tuning_log as tl   # log-only: บันทึกอินเด็กซ์กล้องที่เปิดจริง
+from . import hires
 
 # ── Surveillance cameras: logical ID → physical index ──────────
+# logical 1/2/3/4 = 攝影機 2/3/4/5 (roles cam1..cam4 in camera_calibration.json); filled by refresh_camera_indices
 YOLO_CAM_IDX = 0
 SURV_CAM_IDX = {1: 1, 2: 2, 3: 3}
 
@@ -23,6 +25,7 @@ yolo_lock        = threading.Lock()
 yolo_online      = False
 yolo_prev_gray   = None
 yolo_last_forced = 0
+yolo_hires       = None   # HIRES_CAPTURE: full-res frame of yolo_frame (set under yolo_lock); None = none
 
 # ── Surveillance cameras: shared capture state ─────────────────
 surv_caps         = {}
@@ -34,6 +37,8 @@ surv_online       = {i: False for i in config.SURV_IDS}
 surv_view_frames  = {}
 surv_boxes        = {}   # cam -> (ts, [(x1, y1, x2, y2, conf), ...]) — last YOLO run (note_surv_boxes)
 surv_box_names    = {}   # cam -> [((x1, y1, x2, y2), folder or None), ...] — door shadow tracker
+# HIRES_CAPTURE log/on: the full-resolution frame that belongs to surv_frames[cam] (set under surv_locks[cam]); None = none
+surv_hires        = {}
 
 
 def refresh_camera_indices():
@@ -45,13 +50,9 @@ def refresh_camera_indices():
     """
     global YOLO_CAM_IDX, SURV_CAM_IDX
     try:
-        mapping, _ = get_calibrated_indices()
+        mapping, _ = get_calibrated_indices(backend='msmf')    # cameras are opened with CAP_MSMF (2026-11-27)
         YOLO_CAM_IDX = mapping.get('yolo')
-        SURV_CAM_IDX = {
-            1: mapping.get('cam1'),
-            2: mapping.get('cam2'),
-            3: mapping.get('cam3'),
-        }
+        SURV_CAM_IDX = {cid: mapping.get(f'cam{cid}') for cid in config.SURV_IDS}
         print(f"📷 Camera indices refreshed: YOLO={YOLO_CAM_IDX}, "
               f"攝影機={SURV_CAM_IDX}")
         tl.note_mapping({'yolo': YOLO_CAM_IDX, **SURV_CAM_IDX})
@@ -80,8 +81,8 @@ def init_yolo_camera():
             yolo_cap.release()
         c = cv2.VideoCapture(YOLO_CAM_IDX, cv2.CAP_MSMF)
         if c.isOpened():
-            c.set(cv2.CAP_PROP_FRAME_WIDTH,  640)
-            c.set(cv2.CAP_PROP_FRAME_HEIGHT, 480)
+            c.set(cv2.CAP_PROP_FRAME_WIDTH,  hires.open_size('yolo')[0])
+            c.set(cv2.CAP_PROP_FRAME_HEIGHT, hires.open_size('yolo')[1])
             c.set(cv2.CAP_PROP_BUFFERSIZE,   1)
             _flush_camera(c)
             yolo_cap    = c
@@ -97,7 +98,7 @@ def init_yolo_camera():
 
 
 def init_surveillance_cameras():
-    """Initialize all surveillance cameras (1, 2, 3) with staggered delay."""
+    """Initialize all surveillance cameras (config.SURV_IDS) with staggered delay."""
     global surv_caps, surv_online
     for cam_id in config.SURV_IDS:
         phys_idx = SURV_CAM_IDX.get(cam_id)
@@ -111,8 +112,8 @@ def init_surveillance_cameras():
             time.sleep(0.8)   # stagger: don't open all cameras simultaneously
             c = cv2.VideoCapture(phys_idx, cv2.CAP_MSMF)
             if c.isOpened():
-                c.set(cv2.CAP_PROP_FRAME_WIDTH,  640)
-                c.set(cv2.CAP_PROP_FRAME_HEIGHT, 480)
+                c.set(cv2.CAP_PROP_FRAME_WIDTH,  hires.open_size(cam_id)[0])
+                c.set(cv2.CAP_PROP_FRAME_HEIGHT, hires.open_size(cam_id)[1])
                 c.set(cv2.CAP_PROP_BUFFERSIZE,   1)
                 _flush_camera(c)
                 surv_caps[cam_id]   = c
@@ -193,8 +194,29 @@ def _draw_surv_boxes(cam_id, img):
         return None
 
 
+def hires_view_jpeg(cam):
+    """HIRES_CAPTURE log/on: the latest full-resolution frame of camera cam ('yolo' or 1-4), cut to the old
+    640×480 field of view (HIRES_VIEW) at full resolution, as JPEG q92 — for enrollment photos taken from a camera.
+    None when there is no high-res frame (HIRES_CAPTURE="off", camera gave 640×480, camera offline)."""
+    try:
+        if cam == 'yolo':
+            with yolo_lock:
+                hi = yolo_hires
+        else:
+            with surv_locks[cam]:
+                hi = surv_hires.get(cam)
+        if hi is None:
+            return None
+        x, y, w, h = config.HIRES_VIEW[cam]
+        ok, buf = cv2.imencode('.jpg', hi[y:y + h, x:x + w], [cv2.IMWRITE_JPEG_QUALITY, 92])
+        return buf.tobytes() if ok else None
+    except Exception as e:
+        log_error(f"capture:hiview{cam}", f"⚠️ HIRES | enrollment frame failed cam {cam}: {type(e).__name__}: {e}")
+        return None
+
+
 def surv_capture_loop(cam_id, phys_idx):
-    """cam_id = logical display ID (1/2/3), phys_idx = physical camera index."""
+    """cam_id = logical display ID (config.SURV_IDS), phys_idx = physical camera index."""
     global surv_frames, surv_frame_counts, surv_online, surv_caps
     frame_interval = 1.0 / 5
     surv_idle_loops  = 0
@@ -216,8 +238,8 @@ def surv_capture_loop(cam_id, phys_idx):
                     print(f"🔄 攝影機 {cam_id} (index {cur_idx}): 嘗試重新初始化...")
                     c = cv2.VideoCapture(cur_idx, cv2.CAP_MSMF)
                     if c.isOpened():
-                        c.set(cv2.CAP_PROP_FRAME_WIDTH,  640)
-                        c.set(cv2.CAP_PROP_FRAME_HEIGHT, 480)
+                        c.set(cv2.CAP_PROP_FRAME_WIDTH,  hires.open_size(cam_id)[0])
+                        c.set(cv2.CAP_PROP_FRAME_HEIGHT, hires.open_size(cam_id)[1])
                         c.set(cv2.CAP_PROP_BUFFERSIZE,   1)
                         _flush_camera(c)
                         surv_caps[cam_id]   = c
@@ -260,8 +282,8 @@ def surv_capture_loop(cam_id, phys_idx):
                     continue
                 new_cap = cv2.VideoCapture(cur_idx, cv2.CAP_MSMF)
                 if new_cap.isOpened():
-                    new_cap.set(cv2.CAP_PROP_FRAME_WIDTH, 640)
-                    new_cap.set(cv2.CAP_PROP_FRAME_HEIGHT, 480)
+                    new_cap.set(cv2.CAP_PROP_FRAME_WIDTH, hires.open_size(cam_id)[0])
+                    new_cap.set(cv2.CAP_PROP_FRAME_HEIGHT, hires.open_size(cam_id)[1])
                     new_cap.set(cv2.CAP_PROP_BUFFERSIZE, 1)
                     _flush_camera(new_cap)
                     time.sleep(1)   # warmup before going online
@@ -274,6 +296,7 @@ def surv_capture_loop(cam_id, phys_idx):
                 continue
 
             consecutive_fail = 0
+            img, hi = hires.split(cam_id, img)   # HIRES_CAPTURE: lo = old 640×480 view, hi = full frame (or None)
 
             # Debug: log frame mean for cameras 2,3
             if cam_id >= 2 and surv_frame_counts.get(cam_id, -1) < 5:
@@ -292,6 +315,7 @@ def surv_capture_loop(cam_id, phys_idx):
                     view_bytes = vbuf.tobytes() if ok else None
                 with surv_locks[cam_id]:
                     surv_frames[cam_id]       = buf.tobytes()
+                    surv_hires[cam_id]        = hi
                     surv_view_frames[cam_id]  = view_bytes
                     surv_frame_counts[cam_id] += 1
                 if surv_frame_counts[cam_id] <= 3:

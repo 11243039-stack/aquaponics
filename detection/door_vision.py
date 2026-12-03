@@ -30,7 +30,7 @@ Feeds access_control/door_logic.py; nothing here changes a live decision.
    攝影機 2 marks a read "near the door" (the start of an exit check) only for a close face that looks
    at the camera (user rule 2026-10-31); a close side-on face is logged "close-but-side".
 
-3. People count (SHADOW_COUNT_CAMS, 攝影機 2). COUNT line with how many people the tracker has in view
+3. People count (SHADOW_COUNT_CAMS, 攝影機 2 and 5). COUNT line with how many people the tracker has in view
    and where (left / centre / right as the camera sees it, box height, face size, name if read).
    The motion gate skips YOLO while nothing moves; such a cycle (note_still) means "same people, same
    place", so tracks seen in the last YOLO run are kept alive instead of expiring after 10 s and coming
@@ -42,6 +42,10 @@ Feeds access_control/door_logic.py; nothing here changes a live decision.
    陌生人 and the exit time; the hooks set in start() save the photos (detection/guest_captures/,
    GUEST_PHOTO_KEEP_DAYS), send its Telegram (one retry), keep today's list in detection/guests_today.json
    (reloaded at start) and give it the tracks still in view and who the live system has inside.
+
+5. 攝影機 5 (logical 4, 2026-11-14): high in the recess left of the door, looking down over the whole room.
+   SHADOW_CAM5_READ → tracked and read like the others (web names, READ / TRACK / COUNT lines); its reads count as
+   inside evidence and its clear stranger faces as guests only with access_control SHADOW_CAM5_INSIDE.
 """
 import glob
 import json
@@ -61,15 +65,17 @@ from . import capture
 from . import config as cfg
 from . import events
 from . import face_utils as fu
+from . import hires
 from . import runtime
 from .log_utils import dprint, elog, log_error
+from . import tuning_log as tl
 
 DEBUG_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "door_debug")
 GUEST_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "guest_captures")
 GUEST_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "guests_today.json")
 SW, SH = 80, 60          # door-monitor working size
 WEB = dl.WEB
-_TILE = {'yolo': 1, 1: 2, 2: 3, 3: 4}   # logical id → web tile number
+_TILE = {'yolo': 1, 1: 2, 2: 3, 3: 4, 4: 5}   # logical id → web tile number
 
 
 # ══ 1. Door monitor ═════════════════════════════════════════════════════════════
@@ -384,7 +390,7 @@ def summary(t):
                               'reads', 'faces', 'ident', 'near')} | {'direction': direction, 'guest': guest}
 
 
-def _note_guest_face(cam, ts, t, r, img):
+def _note_guest_face(cam, ts, t, r, img, photo_box=None):
     """Guests (攝影機 2/4, door_logic decides): how close any read of this track came to a member, and the sum of
     its clear stranger faces (frontal, ≥ SHADOW_GUEST_MIN_FACE) + a photo of the clearest one. Side-on faces are
     left out: on 11-05 captures a profile scored 0.16 against everyone. A clear stranger face also tells
@@ -397,12 +403,12 @@ def _note_guest_face(cam, ts, t, r, img):
         return
     t['g_sum'] = r['emb'].copy() if t['g_sum'] is None else t['g_sum'] + r['emb']
     t['g_n'] += 1
-    if t['g_max_sim'] < dl.cfg.SHADOW_GUEST_MAX_SIM:
-        dl.on_stranger_seen(cam, ts, r['emb'])
     if r['fw'] > t['g_fw']:
-        ok, buf = cv2.imencode(".jpg", wide_crop(img, t['box'])[0], [cv2.IMWRITE_JPEG_QUALITY, 85])
+        ok, buf = cv2.imencode(".jpg", wide_crop(img, photo_box or t['box'])[0], [cv2.IMWRITE_JPEG_QUALITY, 85])
         if ok:
             t['g_fw'], t['g_photo'] = r['fw'], buf.tobytes()
+    if t['g_max_sim'] < dl.cfg.SHADOW_GUEST_MAX_SIM:
+        dl.on_stranger_seen(cam, ts, r['emb'], t['g_photo'], t['g_fw'])
 
 
 class _Reader:
@@ -448,11 +454,17 @@ class _Reader:
             self.db_key = key
         return self.E
 
-    def read(self, cam, img, box):
-        """One face read for one person box → dict (face=False when no usable face; every key always present)."""
+    def read(self, cam, img, box, hi=None):
+        """One face read for one person box → dict (face=False when no usable face; every key always present).
+        hi (HIRES_CAPTURE): the full-resolution frame of img → the crop is cut from it (box mapped by hires.to_hi);
+        the size gate (CAM_PROFILE min_size) sees the real pixels, but fw/fh are returned in 640×480-equivalent px
+        so every door_logic size rule (near door 55 px, guest 40 px, ENTER B 28 px …) keeps its meaning."""
         none = {'face': False, 'accepted': False, 'reason': 'noface', 'fw': 0.0, 'fh': 0.0, 'det': 0.0,
                 'yaw': None, 'pitch': None, 'best': None, 'best_d': None, 'second': None, 'second_d': None,
                 'emb': None}
+        sc = 1.0
+        if hi is not None:
+            img, box, sc = hi, hires.to_hi(cam, box), hires.scale(cam)
         crop, ox, _ = wide_crop(img, box)
         if crop.size == 0 or crop.shape[0] < 16 or crop.shape[1] < 16:
             return none
@@ -466,7 +478,7 @@ class _Reader:
             return none
         i = max(keep, key=lambda j: (bboxes[j, 2] - bboxes[j, 0]) * (bboxes[j, 3] - bboxes[j, 1]))
         fw, fh = float(bboxes[i, 2] - bboxes[i, 0]), float(bboxes[i, 3] - bboxes[i, 1])
-        r = dict(none, face=True, reason=None, fw=fw, fh=fh, det=float(bboxes[i, 4]))
+        r = dict(none, face=True, reason=None, fw=fw / sc, fh=fh / sc, det=float(bboxes[i, 4]))
         # live acceptance rule (face_utils.recognize_face), same thresholds per camera
         prof = fu.CAM_PROFILE.get(cam, {})
         min_size = prof.get('min_size', fu.MIN_FACE_SIZE_PX)
@@ -506,21 +518,41 @@ class _Reader:
             r['accepted'] = True
         return r
 
-    def process(self, cam, ts, img, boxes):
+    def process(self, cam, ts, img, boxes, hi=None):
         H, W = img.shape[:2]
         current, ended = self.trackers[cam].update(ts, boxes, W, H)
         for t in ended:
             dl.on_track_end(cam, summary(t))
         self.frame_wh[cam] = (W, H)
         if self.app is not None and fu._db_ready:
-            self._read_faces(cam, ts, img, current)
+            self._read_faces(cam, ts, img, current, hi)
         self._count(cam, ts)
         if cam == dl.CAM_OUT:     # EXIT D 攝影機 3 check: who is right outside when the door shuts
             dl.on_outside_frame(ts, [(t['tid'], t['ident']) for t in current])
         # web view (capture.SURV_DRAW_BOXES): the name of each box in this run, one atomic swap
         capture.surv_box_names[cam] = [(tuple(t['box']), t['ident']) for t in current]
 
-    def _read_faces(self, cam, ts, img, current):
+    def _read_one(self, cam, img, box, hi):
+        """HIRES_CAPTURE: "on" → read the high-res crop; "log" → read the 640×480 crop (decides, as before) and
+        also the high-res crop (logged + tallied only); "off" / no high-res frame → the old read."""
+        m = hires.mode() if hi is not None else "off"
+        if m == "on":
+            return self.read(cam, img, box, hi=hi)
+        r = self.read(cam, img, box)
+        if m == "log":
+            try:
+                rh = self.read(cam, img, box, hi=hi)
+                who = lambda x: x['best'] if x['accepted'] else None
+                txt = lambda x: (f"{x['best']} {1 - x['best_d']:.2f}" if x['accepted'] else
+                                 f"{x['reason']}{'(' + str(x['best']) + ' ' + format(1 - x['best_d'], '.2f') + ')' if x['best'] else ''}") \
+                    + (f" {x['fw']:.0f}px" if x['face'] else "")
+                tl.tlog(cam, 'HIRES', f"shadow 640 → {txt(r)} | HD → {txt(rh)} (face px in 640 scale)")
+                hires.tally('shadow', cam, who(r), who(rh))
+            except Exception as e:
+                log_error("hires:shadow", f"⚠️ HIRES | shadow compare failed (log-only): {type(e).__name__}: {e}")
+        return r
+
+    def _read_faces(self, cam, ts, img, current, hi=None):
         H = img.shape[0]
         due = [t for t in current
                if (t['box'][3] - t['box'][1]) / H >= cfg.SHADOW_MIN_BOX_H
@@ -531,7 +563,7 @@ class _Reader:
             t['last_read_ts'] = ts
             t['read_area'] = t['last_area']
             read_now.add(t['tid'])
-            r = self.read(cam, img, t['box'])
+            r = self.read(cam, img, t['box']) if hi is None else self._read_one(cam, img, t['box'], hi)
             box_h = (t['box'][3] - t['box'][1]) / H
             # face size, not box height: a box ≥ 80 % tall is 32 % of all 攝影機 2 boxes (people across the
             # room, cut by the frame bottom) → box height says nothing about being at the door (2026-10-30);
@@ -545,8 +577,12 @@ class _Reader:
             t['noface_run'] = 0
             t['faces'] += 1
             t['last_fw'] = r['fw']
-            if cam in (dl.CAM_ROOM, dl.CAM_IN_DOOR) and r.get('emb') is not None:
-                _note_guest_face(cam, ts, t, r, img)
+            if r.get('emb') is not None and (cam in (dl.CAM_ROOM, dl.CAM_IN_DOOR)
+                                             or (cam == dl.CAM_TOP and dl.cfg.SHADOW_CAM5_INSIDE)):
+                if hi is not None and hires.mode() == "on":   # guest photo from the high-res frame
+                    _note_guest_face(cam, ts, t, r, hi, hires.to_hi(cam, t['box']))
+                else:
+                    _note_guest_face(cam, ts, t, r, img)
             t['near'] = t['near'] or near
             side_close = " close-side" if close and not near else ""
             if r['accepted']:
@@ -573,7 +609,7 @@ class _Reader:
                 del t['reads'][:-50]
             # inside cameras: every track every frame → door_logic confirms a pending ENTER (walked in /
             # still in view once the door is shut), cancels EXIT D and keeps EXIT T away for identified tracks
-            if cam in (dl.CAM_IN_DOOR, dl.CAM_ROOM):
+            if cam in (dl.CAM_IN_DOOR, dl.CAM_ROOM) or (cam == dl.CAM_TOP and dl.cfg.SHADOW_CAM5_INSIDE):
                 dl.on_track_seen(cam, ts, t['tid'], t['last_area'], t['ident'])
 
     def still(self, cam, ts):
@@ -591,7 +627,7 @@ class _Reader:
         """COUNT line for a counting camera: the number of tracks alive (a track YOLO missed for up to
         TRACK_MAX_MISSES runs still counts, so one missed detection does not drop a person), written once
         it has held SHADOW_COUNT_STABLE_SEC, and again every SHADOW_COUNT_HEARTBEAT_SEC while > 0."""
-        if cam not in cfg.SHADOW_COUNT_CAMS:
+        if cam not in cfg.SHADOW_COUNT_CAMS or (cam == dl.CAM_TOP and not cfg.SHADOW_CAM5_READ):
             return
         tracks = sorted(self.trackers[cam].tracks.values(), key=lambda t: t['tid'])
         n = len(tracks)
@@ -616,7 +652,7 @@ class _Reader:
 
 # ══ 3. Threads and hooks ════════════════════════════════════════════════════════
 
-_pending = {}                 # cam -> (ts, img, boxes) — newest frame wins
+_pending = {}                 # cam -> (ts, img, boxes, hi) — newest frame wins (hi: HIRES_CAPTURE frame or None)
 _still = {}                   # cam -> ts of the newest motion-skipped cycle (no YOLO run)
 _last_boxes = {}              # cam -> (ts, boxes, W, H) — door-monitor masks
 _pending_lock = threading.Lock()
@@ -627,14 +663,15 @@ _monitor = DoorMonitor(cfg.DOOR_CAMS)
 _yolo_presence = {}           # folder -> last presence note
 
 
-def submit_surv(cam_id, ts, img, yolo_boxes):
-    """surv_detect_loop hook — after every YOLO run (also with 0 boxes). Never raises."""
-    if not cfg.DOOR_SHADOW or not _started[0]:
+def submit_surv(cam_id, ts, img, yolo_boxes, hi=None):
+    """surv_detect_loop hook — after every YOLO run (also with 0 boxes). Never raises.
+    hi = the full-resolution frame of img (HIRES_CAPTURE log/on) or None."""
+    if not cfg.DOOR_SHADOW or not _started[0] or (cam_id == dl.CAM_TOP and not cfg.SHADOW_CAM5_READ):
         return
     try:
         boxes = [tuple(float(v) for v in b.xyxy[0]) for b in yolo_boxes]
         with _pending_lock:
-            _pending[cam_id] = (ts, img, boxes)
+            _pending[cam_id] = (ts, img, boxes, hi)
             _last_boxes[cam_id] = (ts, boxes, img.shape[1], img.shape[0])
         _pending_evt.set()
     except Exception as e:
@@ -644,7 +681,7 @@ def submit_surv(cam_id, ts, img, yolo_boxes):
 def note_still(cam_id, ts):
     """surv_detect_loop hook — a motion-skipped cycle (frame unchanged, no YOLO run). Never raises.
     Only queued here; the reader thread applies it (all tracker changes happen on that one thread)."""
-    if not cfg.DOOR_SHADOW or not _started[0]:
+    if not cfg.DOOR_SHADOW or not _started[0] or (cam_id == dl.CAM_TOP and not cfg.SHADOW_CAM5_READ):
         return
     try:
         with _pending_lock:
@@ -694,12 +731,15 @@ def _reader_loop():
             _pending.clear()
             stills = dict(_still)
             _still.clear()
-        for cam, (ts, img, boxes) in items:
+        for cam, (ts, img, boxes, hi) in items:
             try:
-                _reader.process(cam, ts, img, boxes)
+                if hi is None:
+                    _reader.process(cam, ts, img, boxes)
+                else:
+                    _reader.process(cam, ts, img, boxes, hi)
             except Exception as e:
                 log_error(f"door_shadow:read{cam}", f"⚠️ DOOR SHADOW | reader cam{cam}: {type(e).__name__}: {e}")
-        ran = {cam: ts for cam, (ts, _, _) in items}
+        ran = {cam: ts for cam, (ts, _, _, _) in items}
         for cam, ts in stills.items():
             if ts > ran.get(cam, 0.0):    # a still cycle older than this batch's YOLO run says nothing new
                 try:
@@ -881,7 +921,9 @@ def start():
                             f"match ≥{cfg.DOOR_NCC_MATCH} mismatch ≤{cfg.DOOR_NCC_MISMATCH}, "
                             f"read every {cfg.SHADOW_READ_INTERVAL}s, near door = face ≥{cfg.SHADOW_NEAR_FACE_W}px "
                             f"+ frontal ≤{dl.cfg.SHADOW_CAM2_MAX_YAW}°, 攝影機3 frontal ≤{dl.cfg.SHADOW_CAM3_MAX_YAW}°, "
-                            f"count {[WEB[c] for c in cfg.SHADOW_COUNT_CAMS]}")
+                            f"count {[WEB[c] for c in cfg.SHADOW_COUNT_CAMS]}, 攝影機5 "
+                            f"{'read' if cfg.SHADOW_CAM5_READ else 'off'}"
+                            f"{' + inside evidence' if dl.cfg.SHADOW_CAM5_INSIDE else ' (log-only)'}")
         dprint("🧪 DOOR SHADOW: started (log-only) → detection/door_shadow_log.txt")
         return True
     except Exception as e:

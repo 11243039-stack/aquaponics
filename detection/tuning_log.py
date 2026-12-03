@@ -40,9 +40,11 @@ if not _logger.handlers and cfg.TUNING_LOG:
 ECHO_CONSOLE = False
 
 # ── แผนที่กล้อง: หน้าเว็บ ↔ logical id (ตาม AGENTS.md §3 กล้องเว็บโยก 1 จาก logical) ──
-# เว็บกล้อง 1 = yolo(全景), 2 = cam1(入口), 3 = cam2(室內), 4 = cam3(出口)
-WEB_TILE = {'yolo': 1, 1: 2, 2: 3, 3: 4}
-ROLE_NAME = {'yolo': '全景/มุมกว้าง', 1: '入口/ประตูเข้า', 2: '室內/ห้องใน', 3: '出口/ประตูออก'}
+# เว็บกล้อง 1 = yolo(全景), 2 = cam1(入口), 3 = cam2(室內), 4 = cam3(出口), 5 = cam4(室內高處, 2026-11-14)
+WEB_TILE = {'yolo': 1, 1: 2, 2: 3, 3: 4, 4: 5}
+ROLE_NAME = {'yolo': '全景/มุมกว้าง', 1: '入口/ประตูเข้า', 2: '室內/ห้องใน', 3: '出口/ประตูออก',
+             4: '室內高處/มุมสูงทั้งห้อง'}
+LOGICALS = ('yolo', 1, 2, 3, 4)
 
 _cam_meta = None          # {logical: {web, role, index, device}}
 _meta_lock = threading.Lock()
@@ -56,13 +58,13 @@ _last_mapping = [None]
 def _resolve_cameras():
     """Resolve แผนที่กล้องจาก camera_calibration.json (แคชหนึ่งครั้งต่อ process พอสำหรับ log)
     สำเร็จ → {logical: {'web','role','index','device'}} ; ล้มเหลว → แผนที่โดยไม่มีอินเด็กซ์"""
-    logicals = ('yolo', 1, 2, 3)
+    logicals = LOGICALS
     meta = {}
     index_by_role = {}
     device_name = {}
     try:
         from .camera_utils import get_calibrated_indices
-        mapping, devices = get_calibrated_indices(auto_calibrate=False)
+        mapping, devices = get_calibrated_indices(auto_calibrate=False, backend='msmf')   # = what capture opens
         index_by_role = dict(mapping)
         for d in devices:
             device_name[d['index']] = d.get('name') or '—'
@@ -118,12 +120,12 @@ def note_camera_opened(cam, idx):
 def note_mapping(mapping):
     """capture.refresh_camera_indices เรียกทุกครั้งที่อ่าน camera_calibration.json ใหม่.
 
-    mapping = {'yolo': idx, 1: idx, 2: idx, 3: idx} (None = ออฟไลน์). เขียน INFO เมื่อเปลี่ยน
+    mapping = {'yolo': idx, 1: idx, 2: idx, 3: idx, 4: idx} (None = ออฟไลน์). เขียน INFO เมื่อเปลี่ยน
     จากครั้งก่อน และล้างแคชคำนำหน้าเพื่อให้ตาราง mapping บรรทัดถัดไปเป็นค่าใหม่.
     """
     global _cam_meta
     try:
-        key = tuple((str(k), mapping.get(k)) for k in ('yolo', 1, 2, 3))
+        key = tuple((str(k), mapping.get(k)) for k in LOGICALS)
         prev = _last_mapping[0]
         _last_mapping[0] = key
         if prev is not None and prev != key:
@@ -148,6 +150,7 @@ EVENT_LABEL = {
     'AMBIG': 'คลุมเครือ(AMBIG)',
     'RESULT': 'จำได้(RESULT)',
     'VOTE': 'โหวต(VOTE)',
+    'CROP': 'เทียบวิธีตัดภาพ(CROP)',
     'TEST': 'ทดสอบ(TEST)',
     'INFO': 'ข้อมูล(INFO)',
 }
@@ -172,7 +175,7 @@ def write_header(check_daily=True):
         f"(รันไม่ต้องเปิด app.py — ปิดโปรแกรมแล้วอ่านบันทึกได้)",
         "แผนที่กล้อง (จาก camera_calibration.json — หน้าเว็บ กล้องที่ N แถม 1 จาก logical id):",
     ]
-    for lg in ('yolo', 1, 2, 3):
+    for lg in LOGICALS:
         m = meta.get(lg, {})
         lines.append(
             f"  กล้องเว็บ {m.get('web','?')} = logical '{lg}' ({m.get('role','?')})"
@@ -187,6 +190,7 @@ def write_header(check_daily=True):
         "  ค่าใบหน้า(FACE)   = det_score คุณภาพ, ขนาดหน้า, penalty, ระยะ best/2nd + ค่ายอม(threshold)",
         "  จำได้/ไม่จำได้(RESULT/REJECT/AMBIG) = ผลตัดสินสุดท้ายต่อข้อพยายาม",
         "  โหวต(VOTE)     = แล้วให้คะแนนโหวตเก็บระดับ force-accept ของกล้องประตูเข้า",
+        "  เทียบวิธีตัดภาพ(CROP) = ผลอ่านจากภาพตัด 30% บน (ที่ใช้จริง) เทียบกับภาพตัดกว้าง (SURV_WIDE_FACE_CROP, log-only)",
         "  ไม่เห็นคน(IDLE) = เฟรมระดับ ไม่เจอกล่อง (เขียนยาว ๆ กันไฟล์บวม)",
         "═" * 78,
     ]

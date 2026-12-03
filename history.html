@@ -1,399 +1,733 @@
 <!DOCTYPE html>
 <html lang="zh-TW">
+
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <link rel="icon" href="favicon.ico?v=2" type="image/x-icon">
-    <title>偵測歷史紀錄 - 智慧物聯實驗室</title>
+    <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><rect width='64' height='64' rx='14' fill='%2313213C'/><svg x='14' y='7' width='36' height='50' viewBox='20 22 160 238' fill='none' stroke='%23C9A55C' stroke-width='14' stroke-linecap='round' stroke-linejoin='round'><path d='M28 252 V102 A72 72 0 0 1 172 102 V252 Z'/><path d='M36 168 q8 -6 16 0 t16 0 t16 0 t16 0 t16 0 t16 0 t16 0 t16 0'/><path d='M100 168 V94'/><path d='M100 146 C92 129 78 117 62 114 C67 131 82 144 100 146 Z'/><path d='M100 124 C108 107 122 95 138 92 C133 109 118 122 100 124 Z'/><path d='M100 94 C91 84 91 72 100 62 C109 72 109 84 100 94 Z'/><path d='M72 212 C84 196 112 194 132 212 C112 230 84 228 72 212 Z'/><path d='M72 212 L58 200 Q63 212 58 224 Z'/></svg></svg>">
+    <title>進出歷史紀錄 - AQUATIC</title>
     <script src="https://cdn.tailwindcss.com"></script>
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700;900&family=Josefin+Sans:wght@600&display=swap">
     <style>
-        @import url('https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@300;400;500;600;700&display=swap');
+        /* History page in the home-page style (2026-11-14): shared sidebar/header; filters, tabs and script unchanged except colours. */
+        :root {
+            --bg: oklch(96.5% .015 220);
+            --fg: oklch(24% .05 250);
+            --muted: oklch(50% .04 245);
+            --line: oklch(91% .02 230);
+            --primary: oklch(52% .16 250);
+            --secondary: oklch(94% .03 230);
+            --secondary-fg: oklch(30% .08 250);
+            --accent: oklch(93% .06 160);
+            --accent-fg: oklch(45% .13 160);
+            --success: oklch(65% .16 155);
+            --warn-soft: oklch(96% .05 85);
+            --warn-fg: oklch(52% .13 60);
+            --danger: oklch(58% .22 27);
+            --danger-soft: oklch(95% .04 20);
+            --danger-fg: oklch(49% .19 27);
+            --shadow-card: 0 8px 30px -12px oklch(40% .1 240 / .18);
+            --sidebar-w: 224px;
+        }
         body {
-            font-family: 'Noto Sans TC', sans-serif;
-            background: linear-gradient(160deg, #cffafe 0%, #e0f2fe 55%, #dcfce7 100%);
-            min-height: 100vh;
-            overflow-x: hidden;
+            font-family: 'Noto Sans TC', 'Microsoft JhengHei', 'PingFang TC', system-ui, sans-serif;
+            color: var(--fg); margin: 0; min-height: 100vh; overflow-x: hidden;
+            background:
+                radial-gradient(ellipse at 80% 0%, oklch(90% .06 160 / .6), transparent 50%),
+                radial-gradient(ellipse at 20% 100%, oklch(90% .05 220), transparent 60%),
+                var(--bg);
         }
-        .ocean { position:fixed; top:0; left:0; width:100%; height:100%; z-index:-1; overflow:hidden; }
-        .fish-shadow { position:absolute; fill:rgba(14,116,144,0.10); animation:swim-forward linear infinite; }
-        .leaf-float  { position:absolute; animation:float-around ease-in-out infinite; transform-origin:center; }
-        @keyframes swim-forward {
-            0%   { transform: translateX(110vw) translateY(0px); }
-            50%  { transform: translateX(45vw)  translateY(14px); }
-            100% { transform: translateX(-20vw) translateY(0px); }
+        .t-muted { color: var(--muted); }
+        .t-primary { color: var(--primary); }
+        .sep { border-color: var(--line); }
+        /* logo A (2026-11-28): arch mark in the text colour (white on the blue sidebar), no tile + spaced wordmark */ .brand-mark { flex-shrink: 0; margin-right: 6px; color: inherit; display: block; } .brand-mark svg { width: 37px; height: 55px; display: block; } .brand-word { font-family: 'Josefin Sans', 'Noto Sans TC', system-ui, sans-serif; font-size: 21px; font-weight: 600; letter-spacing: .16em; text-transform: uppercase; line-height: 1.15; }
+        .panel {
+            position: relative; background: oklch(100% 0 0 / .85); border: 1px solid var(--line); border-radius: 20px;
+            box-shadow: var(--shadow-card); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
         }
-        @keyframes float-around {
-            0%,100% { transform: translateY(0px)  rotate(0deg); }
-            50%     { transform: translateY(-32px) rotate(-5deg); }
+        .item { background: #fff; border-radius: 14px; box-shadow: var(--shadow-card); }
+        .p-title { font-size: 18px; font-weight: 700; }
+        .h-ic { width: 24px; height: 24px; flex-shrink: 0; color: var(--primary); }
+        .link-more { display: inline-flex; align-items: center; gap: 4px; padding: 6px 0; font-size: 14px; color: var(--primary); text-decoration: none; white-space: nowrap; }
+        .link-more:hover { text-decoration: underline; }
+        .link-more svg { width: 16px; height: 16px; }
+        .title-ic { width: 60px; height: 60px; border-radius: 16px; display: grid; place-items: center; flex-shrink: 0; background: #fff; color: var(--primary); box-shadow: var(--shadow-card); }
+        .title-ic svg { width: 32px; height: 32px; }
+        .pill { display: inline-flex; align-items: center; gap: 6px; padding: 2px 10px; border-radius: 999px; font-size: 12px; font-weight: 700; white-space: nowrap; }
+        .pill::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: currentColor; flex-shrink: 0; }
+        .pill.ok { background: var(--accent); color: var(--accent-fg); }
+        .pill.ok::before { background: var(--success); }
+        .pill.warn { background: var(--warn-soft); color: var(--warn-fg); }
+        .pill.bad { background: var(--danger-soft); color: var(--danger-fg); }
+        .pill.off { background: var(--secondary); color: var(--muted); }
+        .pill.plain::before { display: none; }
+        /* ── sidebar (a drawer below 1024 px) ── */
+        .sidebar {
+            position: fixed; inset: 0 auto 0 0; width: var(--sidebar-w); z-index: 60; display: flex; flex-direction: column;
+            background: linear-gradient(180deg, oklch(36% .13 255), oklch(41% .12 240) 55%, oklch(47% .1 218));
+            color: oklch(97% .01 230); transition: transform .2s ease;
         }
-        .glass-card {
-            background: rgba(255,255,255,0.82);
-            backdrop-filter: blur(14px);
-            -webkit-backdrop-filter: blur(14px);
-            border: 1px solid rgba(255,255,255,0.55);
-            border-radius: 1.5rem;
-            box-shadow: 0 8px 32px rgba(14,116,144,0.08);
+        .nav-item {
+            display: flex; align-items: center; gap: 14px; padding: 12px 16px; border-radius: 12px;
+            color: inherit; font-size: 14px; font-weight: 500; text-decoration: none; transition: background .15s;
         }
-        .glass-header {
-            background: rgba(255,255,255,0.90);
-            backdrop-filter: blur(15px);
-            border-bottom: 1px solid rgba(255,255,255,0.3);
+        .nav-item:hover { background: oklch(45% .12 245); }
+        .nav-item.active { background: linear-gradient(90deg, oklch(48% .12 225), oklch(53% .11 205)); color: #fff; font-weight: 700; box-shadow: var(--shadow-card); }
+        .nav-item svg { width: 20px; height: 20px; flex-shrink: 0; }
+        .nav-sep { height: 1px; margin: 10px 8px; background: oklch(100% 0 0 / .14); }
+        .backdrop { position: fixed; inset: 0; z-index: 55; background: oklch(24% .05 250 / .35); }
+        .main-col { min-height: 100vh; }
+        .icon-btn {
+            width: 32px; height: 32px; display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0;
+            border-radius: 9px; color: var(--muted); transition: background .15s, color .15s;
         }
+        .icon-btn:hover { background: oklch(52% .16 250 / .08); color: var(--fg); }
+        .icon-btn svg { width: 18px; height: 18px; }
+        @media (max-width: 767.98px) { .icon-btn { width: 40px; height: 40px; } }
+        @media (min-width: 1024px) {
+            .main-col { margin-left: var(--sidebar-w); }
+            .menu-btn, .backdrop { display: none !important; }
+        }
+        @media (max-width: 1023.98px) {
+            .sidebar { transform: translateX(-100%); }
+            .sidebar.open { transform: translateX(0); box-shadow: 0 12px 40px oklch(24% .05 250 / .35); }
+        }
+        @media (prefers-reduced-motion: reduce) { .sidebar { transition: none; } }
+        /* history page: filters, tabs, table, pagination */
         .fade-in { animation: fadeIn 0.2s ease; }
-        @keyframes fadeIn { from { opacity:0; transform:translateY(6px); } to { opacity:1; transform:translateY(0); } }
+        @keyframes fadeIn { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: translateY(0); } }
         .btn-page {
-            min-width:2rem; height:2rem; border-radius:0.5rem;
-            display:inline-flex; align-items:center; justify-content:center;
-            font-size:0.8rem; transition:all 0.15s; cursor:pointer;
+            min-width: 2rem; height: 2rem; border-radius: 0.5rem; display: inline-flex; align-items: center; justify-content: center;
+            font-size: 0.8rem; transition: all 0.15s; cursor: pointer;
         }
-        .btn-page:hover:not(:disabled) { background:rgba(8,145,178,0.15); }
-        .btn-page.active { background:#0891b2; color:#fff; }
-        .btn-page:disabled { opacity:0.35; cursor:not-allowed; }
-        tr.still-inside td:first-child { border-left:3px solid #06b6d4; }
+        .btn-page:hover:not(:disabled) { background: oklch(52% .16 250 / .12); }
+        .btn-page.active { background: var(--primary); color: #fff; }
+        .btn-page:disabled { opacity: 0.35; cursor: not-allowed; }
+        tr.still-inside td:first-child { border-left: 3px solid var(--success); }
+        #history-tbody td:first-child span { white-space: nowrap; }      /* phones: the name column was squeezed to 1 character per line */
+        @media (max-width: 639.98px) {       /* phone: each record is a small card (name + status, then the times); no sideways scroll */
+            #panel-entry thead { display: none; }
+            #panel-entry table, #history-tbody { display: block; }
+            #history-tbody tr { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 8px; row-gap: 2px; padding: 10px 14px; }
+            #history-tbody td { display: block; padding: 0 !important; text-align: left !important; }
+            #history-tbody td:nth-child(1) { grid-column: 1; grid-row: 1; margin-bottom: 4px; }
+            #history-tbody td:nth-child(5) { grid-column: 2; grid-row: 1; align-self: center; }
+            #history-tbody td:nth-child(2), #history-tbody td:nth-child(3) { grid-column: 1; padding-left: 46px !important; font-size: 12px; color: var(--muted); }
+            #history-tbody td:nth-child(4) { grid-column: 2; grid-row: 2 / span 2; align-self: center; font-size: 12px; }
+            #history-tbody td:nth-child(2)::before { content: "進入 "; }
+            #history-tbody td:nth-child(3)::before { content: "離開 "; }
+            #history-tbody td[colspan] { grid-column: 1 / -1; grid-row: auto; padding: 32px 0 !important; text-align: center !important; }
+            .btn-page { min-width: 2.5rem; height: 2.5rem; }
+        }
     </style>
+    <!-- THEME:BEGIN — light / dark mode (2026-11-17). The SAME block sits in all 6 pages (index, tank, personnel,
+         history, login, register): change one, copy it to the others. Light = each page's own colours, untouched;
+         dark = only the overrides below (html[data-theme="dark"] …). The choice is kept per browser in
+         localStorage 'aq-theme' and set before the page is drawn, so there is no light flash. -->
+    <script>
+        (function () {
+            var t = null;
+            try { t = localStorage.getItem('aq-theme'); } catch (e) {}
+            document.documentElement.setAttribute('data-theme', t === 'dark' ? 'dark' : 'light');
+        })();
+        function syncThemeButtons() {
+            var dark = document.documentElement.getAttribute('data-theme') === 'dark';
+            document.querySelectorAll('.theme-toggle').forEach(function (b) {
+                b.setAttribute('aria-pressed', dark ? 'true' : 'false');
+                b.title = dark ? '切換為淺色模式' : '切換為深色模式';
+            });
+        }
+        function toggleTheme() {
+            var dark = document.documentElement.getAttribute('data-theme') !== 'dark';
+            document.documentElement.setAttribute('data-theme', dark ? 'dark' : 'light');
+            try { localStorage.setItem('aq-theme', dark ? 'dark' : 'light'); } catch (e) {}
+            syncThemeButtons();
+        }
+        document.addEventListener('DOMContentLoaded', syncThemeButtons);
+        // another open page of this site switched → follow it
+        window.addEventListener('storage', function (e) {
+            if (e.key !== 'aq-theme') return;
+            document.documentElement.setAttribute('data-theme', e.newValue === 'dark' ? 'dark' : 'light');
+            syncThemeButtons();
+        });
+    </script>
+    <style>
+        :root { --surface: #fff; --surface-2: oklch(98.6% .008 230); --surface-3: oklch(96% .012 235); }
+        .theme-toggle.icon-btn { margin-block: -6px; }      /* header button: the header keeps its 20-px text height */
+        @media (max-width: 767.98px) { .theme-toggle.icon-btn { margin-block: -10px; } }
+        .theme-toggle .ic-sun { display: none; }
+        html[data-theme="dark"] .theme-toggle .ic-sun { display: block; }
+        html[data-theme="dark"] .theme-toggle .ic-moon { display: none; }
+        .theme-fab {                       /* sign-in pages: no header, so a corner button */
+            position: fixed; top: 14px; right: 14px; z-index: 70; width: 40px; height: 40px; border-radius: 12px;
+            display: grid; place-items: center; background: var(--surface); color: var(--muted);
+            border: 1px solid var(--line); box-shadow: var(--shadow-card); cursor: pointer;
+        }
+        .theme-fab:hover { color: var(--fg); }
+        .theme-fab svg { width: 18px; height: 18px; }
+
+        /* ── dark ("dim" grey, 2026-11-17 user: "มืดเกินไป ให้เป็นเทาอ่อนๆ"): tokens ── */
+        html[data-theme="dark"] {
+            color-scheme: dark;
+            --bg: oklch(28.5% .012 255);
+            --fg: oklch(95% .006 250);
+            --muted: oklch(82% .014 250);
+            --line: oklch(46% .015 250);
+            --primary: oklch(82% .09 245);
+            --secondary: oklch(40% .016 250);
+            --secondary-fg: oklch(91% .025 240);
+            --accent: oklch(41% .05 160);
+            --accent-fg: oklch(89% .09 160);
+            --success: oklch(76% .13 155);
+            --warn-soft: oklch(42% .05 75);
+            --warn-fg: oklch(90% .09 80);
+            --danger: oklch(77% .15 25);
+            --danger-soft: oklch(41% .07 25);
+            --danger-fg: oklch(90% .06 25);
+            --shadow-card: 0 8px 24px -12px oklch(0% 0 0 / .45);
+            --surface: oklch(35.5% .013 252);
+            --surface-2: oklch(38.5% .014 252);
+            --surface-3: oklch(42% .015 252);
+        }
+        html[data-theme="dark"] body {
+            background:
+                radial-gradient(ellipse at 80% 0%, oklch(37% .035 180 / .35), transparent 50%),
+                radial-gradient(ellipse at 20% 100%, oklch(35% .03 240 / .5), transparent 60%),
+                var(--bg);
+        }
+
+        /* ── dark: shared frame (sidebar, header, cards) ── */
+        html[data-theme="dark"] .sidebar,
+        html[data-theme="dark"] .auth-brand { background: linear-gradient(180deg, oklch(30% .035 250), oklch(33% .035 238) 55%, oklch(36% .035 222)); }
+        html[data-theme="dark"] .nav-item:hover { background: oklch(40% .04 240); }
+        html[data-theme="dark"] .nav-item.active { background: linear-gradient(90deg, oklch(47% .07 228), oklch(50% .065 210)); }
+        html[data-theme="dark"] .icon-btn:hover { background: oklch(100% 0 0 / .09); }
+        html[data-theme="dark"] .panel { background: oklch(32% .013 252 / .94); }
+        html[data-theme="dark"] .item,
+        html[data-theme="dark"] .glass-card,
+        html[data-theme="dark"] .title-ic,
+        html[data-theme="dark"] .stat-card,
+        html[data-theme="dark"] .metric-card,
+        html[data-theme="dark"] .upd-pill,
+        html[data-theme="dark"] .hist-row,
+        html[data-theme="dark"] .occ-chip,
+        html[data-theme="dark"] .tank-card,
+        html[data-theme="dark"] .tank-ic,
+        html[data-theme="dark"] .sys-pill,
+        html[data-theme="dark"] .cam-btn,
+        html[data-theme="dark"] .input-field { background: var(--surface); }
+        html[data-theme="dark"] .time-btn.active { background: var(--surface-3); box-shadow: none; }
+        html[data-theme="dark"] .btn-page.active { background: oklch(52% .16 250); color: #fff; }
+        html[data-theme="dark"] .error-box { border-color: oklch(57% .1 25); }
+        html[data-theme="dark"] .success-box { border-color: oklch(56% .07 160); }
+
+        /* ── dark: home page ── */
+        html[data-theme="dark"] .sys-pill.warn { border-color: oklch(70% .1 80); }
+        html[data-theme="dark"] .sys-pill.off { border-color: var(--line); }
+        html[data-theme="dark"] .tile:not(.is-main):hover,
+        html[data-theme="dark"] .tile:focus-visible { box-shadow: 0 0 0 2px var(--bg), 0 0 0 4px var(--primary); }
+        html[data-theme="dark"] .hist-dot { background: oklch(58% .015 250); }
+        html[data-theme="dark"] .hist-dot.in { background: var(--success); }
+        html[data-theme="dark"] .tank-head { background: linear-gradient(135deg, oklch(39% .03 215), oklch(38.5% .028 170)); }
+        html[data-theme="dark"] .tank-wave path { fill: var(--surface); }
+        html[data-theme="dark"] .metric { background: var(--surface-2); }
+        html[data-theme="dark"] .amber-gradient { border-color: oklch(60% .08 80) !important; }
+        html[data-theme="dark"] .bg-danger,
+        html[data-theme="dark"] .metric-card.bg-danger { border-color: oklch(60% .12 25) !important; }
+        html[data-theme="dark"] .sensor-fault { background: var(--surface-2) !important; }
+        html[data-theme="dark"] .tile { background: oklch(22% .01 250); box-shadow: inset 0 0 0 1px var(--line); }
+        html[data-theme="dark"] input:not(:checked) + .slider { background-color: oklch(52% .015 250); }
+        html[data-theme="dark"] .rng[data-m="temp"] { --c: oklch(80% .12 55); --c-soft: oklch(43% .05 55); }
+        html[data-theme="dark"] .rng[data-m="ph"] { --c: oklch(82% .09 245); --c-soft: oklch(43% .05 250); }
+        html[data-theme="dark"] .rng[data-m="do"] { --c: oklch(82% .08 205); --c-soft: oklch(42% .045 205); }
+        html[data-theme="dark"] .tube { background: oklch(44% .016 250); }
+        html[data-theme="dark"] #guest-inside-badge { background: oklch(40.5% .05 250) !important; }
+        html[data-theme="dark"] .cmd-card[data-tone="bad"] { border-color: oklch(60% .12 25); }
+        html[data-theme="dark"] .alert-filter.is-active { box-shadow: none; }
+        html[data-theme="dark"] .m-chart .mc-band { fill: oklch(78% .13 155); opacity: .2; }
+        html[data-theme="dark"] .m-chart .mc-empty { fill: var(--muted); }
+        html[data-theme="dark"] .m-chart .mc-ok { --c: oklch(84% .09 245); }
+        html[data-theme="dark"] .m-chart .mc-warn { --c: oklch(87% .11 75); }
+        html[data-theme="dark"] .m-chart .mc-bad { --c: oklch(80% .13 25); }
+        html[data-theme="dark"] .m-chart .mc-off { --c: oklch(72% .015 250); }
+
+        /* ── dark: Tailwind colour classes used in the pages (neutrals → surfaces / text greys; tints → dim tints;
+              solid buttons and badges keep their colour) ── */
+        html[data-theme="dark"] .bg-white,
+        html[data-theme="dark"] .bg-white\/60,
+        html[data-theme="dark"] .bg-white\/70,
+        html[data-theme="dark"] .bg-white\/80,
+        html[data-theme="dark"] .hover\:bg-white:hover { background-color: var(--surface); }
+        html[data-theme="dark"] .bg-slate-50,
+        html[data-theme="dark"] .bg-slate-50\/50,
+        html[data-theme="dark"] .bg-slate-50\/60 { background-color: var(--surface-2); }
+        html[data-theme="dark"] .bg-slate-100,
+        html[data-theme="dark"] .hover\:bg-slate-100:hover,
+        html[data-theme="dark"] .disabled\:bg-slate-100:disabled { background-color: var(--surface-3); }
+        html[data-theme="dark"] .bg-slate-200,
+        html[data-theme="dark"] .hover\:bg-slate-200:hover { background-color: oklch(47% .015 250); }
+        html[data-theme="dark"] .bg-slate-300 { background-color: oklch(56% .015 250); }
+        html[data-theme="dark"] .bg-slate-400 { background-color: oklch(63% .015 250); }
+        html[data-theme="dark"] .text-slate-800,
+        html[data-theme="dark"] .text-slate-700,
+        html[data-theme="dark"] .hover\:text-slate-700:hover,
+        html[data-theme="dark"] .hover\:text-slate-600:hover { color: var(--fg); }
+        html[data-theme="dark"] .text-slate-600 { color: oklch(89% .01 250); }
+        html[data-theme="dark"] .text-slate-500 { color: var(--muted); }
+        html[data-theme="dark"] .text-slate-400,
+        html[data-theme="dark"] .text-slate-300 { color: oklch(80% .014 250); }
+        html[data-theme="dark"] .placeholder-slate-400::placeholder { color: oklch(72% .014 250); }
+        html[data-theme="dark"] .border-slate-100,
+        html[data-theme="dark"] .border-slate-100\/80,
+        html[data-theme="dark"] .border-slate-200 { border-color: var(--line); }
+        html[data-theme="dark"] .border-white { border-color: var(--surface); }
+
+        html[data-theme="dark"] .bg-blue-50 { background-color: oklch(40% .035 250); }
+        html[data-theme="dark"] .bg-blue-50\/30,
+        html[data-theme="dark"] .bg-blue-50\/40,
+        html[data-theme="dark"] .hover\:bg-blue-50\/30:hover,
+        html[data-theme="dark"] .hover\:bg-blue-50\/40:hover { background-color: oklch(65% .08 250 / .14); }
+        html[data-theme="dark"] .bg-blue-50\/70 { background-color: oklch(65% .08 250 / .2); }
+        html[data-theme="dark"] .bg-blue-100,
+        html[data-theme="dark"] .hover\:bg-blue-100:hover { background-color: oklch(44% .055 250); }
+        html[data-theme="dark"] .border-blue-100 { border-color: oklch(52% .055 250); }
+        html[data-theme="dark"] .text-blue-700,
+        html[data-theme="dark"] .text-blue-600,
+        html[data-theme="dark"] .hover\:text-blue-700:hover { color: oklch(88% .07 245); }
+        html[data-theme="dark"] .text-blue-500,
+        html[data-theme="dark"] .text-blue-400 { color: oklch(84% .09 245); }
+        html[data-theme="dark"] .focus\:ring-blue-100:focus { --tw-ring-color: oklch(65% .1 250 / .5); }
+
+        html[data-theme="dark"] .bg-red-50,
+        html[data-theme="dark"] .hover\:bg-red-50:hover { background-color: oklch(40% .055 25); }
+        html[data-theme="dark"] .bg-red-100,
+        html[data-theme="dark"] .hover\:bg-red-100:hover { background-color: oklch(44% .07 25); }
+        html[data-theme="dark"] .border-red-100,
+        html[data-theme="dark"] .border-red-200 { border-color: oklch(58% .1 25); }
+        html[data-theme="dark"] .text-red-700,
+        html[data-theme="dark"] .text-red-600,
+        html[data-theme="dark"] .hover\:text-red-600:hover { color: oklch(89% .07 25); }
+        html[data-theme="dark"] .text-red-500,
+        html[data-theme="dark"] .text-red-400 { color: oklch(83% .11 25); }
+
+        html[data-theme="dark"] .bg-amber-50,
+        html[data-theme="dark"] .bg-amber-100,
+        html[data-theme="dark"] .hover\:bg-amber-100:hover { background-color: oklch(42% .05 75); }
+        html[data-theme="dark"] .border-amber-200 { border-color: oklch(60% .08 80); }
+        html[data-theme="dark"] .text-amber-700,
+        html[data-theme="dark"] .text-amber-600,
+        html[data-theme="dark"] .hover\:text-amber-700:hover { color: oklch(91% .09 80); }
+        html[data-theme="dark"] .text-amber-500 { color: oklch(88% .11 75); }
+
+        html[data-theme="dark"] .bg-green-100 { background-color: oklch(41% .05 155); }
+        html[data-theme="dark"] .border-green-200 { border-color: oklch(57% .07 155); }
+        html[data-theme="dark"] .text-green-700,
+        html[data-theme="dark"] .text-green-600 { color: oklch(89% .09 155); }
+
+        html[data-theme="dark"] .bg-orange-50\/70,
+        html[data-theme="dark"] .bg-orange-100 { background-color: oklch(41% .05 55); }
+        html[data-theme="dark"] .border-orange-100 { border-color: oklch(55% .06 55); }
+        html[data-theme="dark"] .text-orange-700,
+        html[data-theme="dark"] .text-orange-500 { color: oklch(89% .08 55); }
+
+        html[data-theme="dark"] .bg-cyan-50\/70,
+        html[data-theme="dark"] .bg-cyan-100 { background-color: oklch(40% .04 210); }
+        html[data-theme="dark"] .border-cyan-100 { border-color: oklch(55% .05 210); }
+        html[data-theme="dark"] .text-cyan-700,
+        html[data-theme="dark"] .text-cyan-600,
+        html[data-theme="dark"] .text-cyan-500 { color: oklch(89% .06 210); }
+    </style>
+    <!-- THEME:END -->
 </head>
-<body class="min-h-screen">
 
-<!-- Background -->
-<div class="ocean" aria-hidden="true">
-    <svg class="fish-shadow" style="width:90px;top:18%;animation-duration:28s;animation-delay:-5s" viewBox="0 0 100 50"><ellipse cx="55" cy="25" rx="35" ry="14"/><polygon points="10,25 25,10 25,40"/></svg>
-    <svg class="fish-shadow" style="width:55px;top:62%;animation-duration:22s;animation-delay:-13s" viewBox="0 0 100 50"><ellipse cx="55" cy="25" rx="35" ry="14"/><polygon points="10,25 25,10 25,40"/></svg>
-    <svg class="leaf-float" style="width:36px;top:22%;left:8%;animation-duration:9s;animation-delay:-3s;fill:rgba(22,163,74,0.18)" viewBox="0 0 60 80"><ellipse cx="30" cy="55" rx="22" ry="30" transform="rotate(-20 30 55)"/></svg>
-    <svg class="leaf-float" style="width:28px;top:70%;left:88%;animation-duration:12s;animation-delay:-7s;fill:rgba(22,163,74,0.14)" viewBox="0 0 60 80"><ellipse cx="30" cy="55" rx="22" ry="30" transform="rotate(15 30 55)"/></svg>
-</div>
+<body>
 
-<!-- Header -->
-<header class="glass-header sticky top-0 z-40 shadow-sm">
-    <div class="max-w-7xl mx-auto px-4 py-3 flex items-center justify-between">
-        <div class="flex items-center gap-3">
-            <a href="/" class="text-slate-500 hover:text-cyan-600 transition-colors text-sm flex items-center gap-1">
-                <i class="fas fa-arrow-left"></i> 返回
-            </a>
-            <div class="w-px h-5 bg-slate-200"></div>
-            <span class="text-slate-400 text-sm">🔬 智慧物聯實驗室</span>
-            <div class="w-px h-5 bg-slate-200"></div>
-            <h1 class="text-slate-700 font-semibold text-base flex items-center gap-2">
-                <i class="fas fa-history text-cyan-500"></i> 偵測歷史紀錄
-            </h1>
-        </div>
-        <div class="flex items-center gap-2 text-sm bg-cyan-50 border border-cyan-100 rounded-full px-3 py-1">
-            <span class="w-2 h-2 bg-cyan-400 rounded-full animate-pulse"></span>
-            <span class="text-cyan-700 font-medium" id="room-count">— 人在室內</span>
-        </div>
-    </div>
-</header>
-
-<main class="max-w-7xl mx-auto px-4 py-6 space-y-4">
-
-    <!-- Filter bar -->
-    <div class="glass-card p-4 fade-in">
-        <div class="flex flex-wrap items-end gap-3">
-            <div class="flex-1 min-w-[160px]">
-                <label class="block text-xs text-slate-500 mb-1">搜尋姓名</label>
-                <div class="relative">
-                    <i class="fas fa-search absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 text-xs"></i>
-                    <input id="filter-search" type="text" placeholder="成員姓名..."
-                        class="w-full pl-8 pr-3 py-2 text-sm rounded-xl bg-white/70 border border-slate-200 focus:outline-none focus:ring-2 focus:ring-cyan-100 text-slate-700">
-                </div>
-            </div>
+    <!-- ══ Sidebar (fixed; a drawer below 1024 px) — only pages that exist ══ -->
+    <aside id="sidebar" class="sidebar" aria-label="主選單">
+        <div class="flex items-center gap-2 px-5 py-6 shrink-0">
+            <span class="brand-mark" aria-hidden="true"><svg viewBox="20 22 160 238" fill="none" stroke="currentColor" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"><path d="M28 252 V102 A72 72 0 0 1 172 102 V252 Z"/><path d="M36 168 q8 -6 16 0 t16 0 t16 0 t16 0 t16 0 t16 0 t16 0 t16 0"/><path d="M100 168 V94"/><path d="M100 146 C92 129 78 117 62 114 C67 131 82 144 100 146 Z"/><path d="M100 124 C108 107 122 95 138 92 C133 109 118 122 100 124 Z"/><path d="M100 94 C91 84 91 72 100 62 C109 72 109 84 100 94 Z"/><path d="M72 212 C84 196 112 194 132 212 C112 230 84 228 72 212 Z"/><path d="M72 212 L58 200 Q63 212 58 224 Z"/></svg></span>
             <div>
-                <label class="block text-xs text-slate-500 mb-1">開始日期</label>
-                <input id="filter-from" type="date"
-                    class="px-3 py-2 text-sm rounded-xl bg-white/70 border border-slate-200 focus:outline-none focus:ring-2 focus:ring-cyan-100 text-slate-700">
-            </div>
-            <div>
-                <label class="block text-xs text-slate-500 mb-1">結束日期</label>
-                <input id="filter-to" type="date"
-                    class="px-3 py-2 text-sm rounded-xl bg-white/70 border border-slate-200 focus:outline-none focus:ring-2 focus:ring-cyan-100 text-slate-700">
-            </div>
-            <button onclick="loadHistory(1)"
-                class="px-4 py-2 bg-cyan-600 hover:bg-cyan-700 text-white text-sm font-medium rounded-xl transition-colors flex items-center gap-2">
-                <i class="fas fa-filter"></i> 篩選
-            </button>
-            <button onclick="clearFilters()"
-                class="px-4 py-2 bg-white/70 hover:bg-white border border-slate-200 text-slate-600 text-sm rounded-xl transition-colors">
-                清除
-            </button>
-        </div>
-    </div>
-
-    <!-- Tabs -->
-    <div class="glass-card overflow-hidden fade-in">
-        <div class="flex border-b border-slate-100">
-            <button id="tab-entry" onclick="switchTab('entry')"
-                class="flex-1 py-3 text-sm font-semibold flex items-center justify-center gap-2 transition-colors border-b-2 border-cyan-500 text-cyan-700">
-                <i class="fas fa-door-open"></i> 人員進出紀錄
-                <span id="tab-entry-count" class="text-xs bg-cyan-100 text-cyan-700 px-2 py-0.5 rounded-full"></span>
-            </button>
-            <button id="tab-unknown" onclick="switchTab('unknown')"
-                class="flex-1 py-3 text-sm font-semibold flex items-center justify-center gap-2 transition-colors border-b-2 border-transparent text-slate-400 hover:text-slate-600">
-                <i class="fas fa-user-secret"></i> 未知人員警報
-                <span id="tab-unknown-count" class="text-xs bg-slate-100 text-slate-500 px-2 py-0.5 rounded-full"></span>
-            </button>
-        </div>
-
-        <!-- Tab: Entry/Exit -->
-        <div id="panel-entry">
-            <div class="flex items-center justify-between px-5 py-2.5 bg-slate-50/50 border-b border-slate-100">
-                <span id="total-label" class="text-xs text-slate-400"></span>
-            </div>
-            <div class="overflow-x-auto">
-                <table class="w-full text-sm">
-                    <thead>
-                        <tr class="bg-slate-50/60 text-slate-500 text-xs tracking-wide">
-                            <th class="px-4 py-3 text-left font-medium">成員</th>
-                            <th class="px-4 py-3 text-left font-medium">進入時間</th>
-                            <th class="px-4 py-3 text-left font-medium">離開時間</th>
-                            <th class="px-4 py-3 text-center font-medium">停留時間</th>
-                            <th class="px-4 py-3 text-center font-medium">狀態</th>
-                        </tr>
-                    </thead>
-                    <tbody id="history-tbody">
-                        <tr><td colspan="5" class="text-center py-12 text-slate-400">
-                            <i class="fas fa-spinner fa-spin mr-2"></i>載入中…
-                        </td></tr>
-                    </tbody>
-                </table>
-            </div>
-            <div class="flex items-center justify-between px-5 py-3 border-t border-slate-100/80">
-                <span id="page-info" class="text-xs text-slate-400"></span>
-                <div id="page-buttons" class="flex items-center gap-1"></div>
+                <div class="brand-word">Aquatic</div>
+                <div class="text-xs leading-tight opacity-90">Smart Aquaponics Lab<br>TCU</div>
             </div>
         </div>
+        <nav class="flex-1 min-h-0 overflow-y-auto px-3 space-y-1">
+            <a href="/" class="nav-item" data-nav="home"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 21v-8a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v8"/><path d="M3 10a2 2 0 0 1 .709-1.528l7-6a2 2 0 0 1 2.582 0l7 6A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>首頁</a>
+            <a href="/personnel" class="nav-item" data-nav="personnel"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><path d="M16 3.128a4 4 0 0 1 0 7.744"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><circle cx="9" cy="7" r="4"/></svg>人員管制管理</a>
+            <a href="/history" class="nav-item active" data-nav="history" aria-current="page"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l4 2"/></svg>進出歷史紀錄</a>
+            <a href="/test" class="nav-item" data-nav="test"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="8" height="4" x="8" y="2" rx="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><path d="m9 14 2 2 4-4"/></svg>進出測試</a>
+            <a href="/tank/1" class="nav-item" data-nav="tank1"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22a7 7 0 0 0 7-7c0-2-1-3.9-3-5.5s-3.5-4-4-6.5c-.5 2.5-2 4.9-4 6.5C6 11.1 5 13 5 15a7 7 0 0 0 7 7z"/></svg>魚缸 1</a>
+            <a href="/tank/2" class="nav-item" data-nav="tank2"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22a7 7 0 0 0 7-7c0-2-1-3.9-3-5.5s-3.5-4-4-6.5c-.5 2.5-2 4.9-4 6.5C6 11.1 5 13 5 15a7 7 0 0 0 7 7z"/></svg>魚缸 2</a>
+            <a href="/tank/3" class="nav-item" data-nav="tank3"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22a7 7 0 0 0 7-7c0-2-1-3.9-3-5.5s-3.5-4-4-6.5c-.5 2.5-2 4.9-4 6.5C6 11.1 5 13 5 15a7 7 0 0 0 7 7z"/></svg>魚缸 3</a>
+            <div class="nav-sep"></div>
+            <a href="/register" class="nav-item" title="為新成員建立登入帳號"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M19 8v6"/><path d="M22 11h-6"/></svg>新增帳號</a>
+            <a href="/logout" class="nav-item" title="登出"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m16 17 5-5-5-5"/><path d="M21 12H9"/><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/></svg>登出</a>
+        </nav>
+        <div class="px-5 pt-4 pb-6 text-center shrink-0">
+            <div class="font-bold">慈濟大學</div>
+            <div class="text-xs opacity-90">TzuChi University</div>
+            <div class="mt-3 text-sm tracking-widest opacity-90">科技 × 永續 × 未來</div>
+        </div>
+    </aside>
+    <div id="nav-backdrop" class="backdrop hidden" onclick="toggleNav(false)"></div>
 
-        <!-- Tab: Unknown alerts -->
-        <div id="panel-unknown" class="hidden">
-            <div class="p-4 grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-3" id="unknown-grid">
-                <div class="col-span-full text-center py-12 text-slate-400">
-                    <i class="fas fa-spinner fa-spin mr-2"></i>載入中…
+    <div class="main-col">
+        <div class="px-4 pt-4 pb-8 lg:px-6 lg:pt-6">
+            <header class="flex items-center gap-3">
+                <button type="button" class="menu-btn icon-btn -ml-1" onclick="toggleNav(true)" aria-label="開啟選單"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5h16"/><path d="M4 12h16"/><path d="M4 19h16"/></svg></button>
+                <div class="flex min-w-0 items-center gap-2 text-base font-medium t-muted">
+                    <svg class="w-5 h-5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 21v-8a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v8"/><path d="M3 10a2 2 0 0 1 .709-1.528l7-6a2 2 0 0 1 2.582 0l7 6A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg><a href="/" class="hover:underline">首頁</a> <span>/</span> <span id="crumb-current" class="truncate" style="color: var(--fg)">進出歷史紀錄</span>
                 </div>
-            </div>
-        </div>
-    </div>
+                <div class="ml-auto flex items-center gap-2 text-sm">
+                    <svg class="w-4 h-4 t-primary hidden md:block" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 2v4"/><path d="M16 2v4"/><rect width="18" height="18" x="3" y="4" rx="2"/><path d="M3 10h18"/></svg>
+                    <span id="clock-date" class="hidden md:inline"></span>
+                    <b id="clock-time" class="tabular-nums"></b>
+                    <button type="button" class="theme-toggle icon-btn" onclick="toggleTheme()" aria-pressed="false" aria-label="深色模式" title="切換為深色模式"><svg class="ic-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg><svg class="ic-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/></svg></button>
+                </div>
+            </header>
 
-</main>
-
-<script>
-    let currentPage = 1;
-    let totalPages  = 1;
-    let activeTab   = 'entry';
-
-    // ── helpers ────────────────────────────────────────────────────────────
-    function fmtDuration(min) {
-        if (min == null) return '—';
-        if (min < 1)  return '< 1 分鐘';
-        if (min < 60) return `${min} 分鐘`;
-        const h = Math.floor(min / 60), m = min % 60;
-        return m ? `${h} 小時 ${m} 分` : `${h} 小時`;
-    }
-
-    function initials(name) {
-        if (!name) return '?';
-        const p = name.trim().split(/\s+/);
-        return (p.length >= 2 ? p[0][0]+p[p.length-1][0] : name.slice(0,2)).toUpperCase();
-    }
-
-    // every name / server text that goes into innerHTML passes through this (a personnel name is free text)
-    function escHtml(s) {
-        return String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-    }
-
-    const AVATAR_COLORS = [
-        'bg-cyan-500','bg-blue-500','bg-violet-500',
-        'bg-rose-500','bg-amber-500','bg-emerald-500'
-    ];
-    function avatarColor(name) {
-        let h = 0;
-        for (const c of (name||'?')) h = (h*31 + c.charCodeAt(0)) & 0xffff;
-        return AVATAR_COLORS[h % AVATAR_COLORS.length];
-    }
-
-    // ── tab switching ───────────────────────────────────────────────────────
-    function switchTab(tab) {
-        activeTab = tab;
-        ['entry','unknown'].forEach(t => {
-            const btn   = document.getElementById(`tab-${t}`);
-            const panel = document.getElementById(`panel-${t}`);
-            if (t === tab) {
-                btn.classList.replace('border-transparent','border-cyan-500');
-                btn.classList.replace('text-slate-400','text-cyan-700');
-                panel.classList.remove('hidden');
-            } else {
-                btn.classList.replace('border-cyan-500','border-transparent');
-                btn.classList.replace('text-cyan-700','text-slate-400');
-                panel.classList.add('hidden');
-            }
-        });
-        if (tab === 'unknown') loadUnknownAlerts();
-    }
-
-    // ── entry/exit history ──────────────────────────────────────────────────
-    async function loadHistory(page = 1) {
-        currentPage = page;
-        const search   = document.getElementById('filter-search').value.trim();
-        const dateFrom = document.getElementById('filter-from').value;
-        const dateTo   = document.getElementById('filter-to').value;
-
-        const params = new URLSearchParams({ page });
-        if (search)   params.append('search',    search);
-        if (dateFrom) params.append('date_from', dateFrom);
-        if (dateTo)   params.append('date_to',   dateTo);
-
-        const tbody = document.getElementById('history-tbody');
-        tbody.innerHTML = `<tr><td colspan="5" class="text-center py-12 text-slate-400">
-            <i class="fas fa-spinner fa-spin mr-2"></i>載入中…</td></tr>`;
-
-        try {
-            const res  = await fetch(`/api/room/history?${params}`);
-            const data = await res.json();
-            if (data.error) throw new Error(data.error);
-
-            totalPages = data.total_pages;
-            document.getElementById('total-label').textContent =
-                data.total > 0 ? `共 ${data.total.toLocaleString()} 筆紀錄` : '';
-            document.getElementById('tab-entry-count').textContent =
-                data.total > 0 ? data.total : '';
-
-            renderTable(data.records);
-            renderPagination(data.page, data.total_pages, data.total, data.per_page);
-        } catch (e) {
-            tbody.innerHTML = `<tr><td colspan="5" class="text-center py-12 text-red-400">
-                <i class="fas fa-exclamation-circle mr-2"></i>${escHtml(e.message)}</td></tr>`;
-        }
-    }
-
-    function renderTable(records) {
-        const tbody = document.getElementById('history-tbody');
-        if (!records.length) {
-            tbody.innerHTML = `<tr><td colspan="5" class="text-center py-12 text-slate-400">
-                <i class="fas fa-inbox mr-2 text-lg"></i><br>查無資料</td></tr>`;
-            return;
-        }
-        tbody.innerHTML = records.map(r => {
-            const inside  = !r.exited_at;
-            const folder  = r.face_folder || '';
-            const name    = r.person_name || '—';
-
-            const avatarHtml = folder
-                ? `<img src="/api/face-photo/${encodeURIComponent(folder)}" class="w-9 h-9 rounded-full object-cover flex-shrink-0"
-                       data-name="${escHtml(name)}" onerror="this.replaceWith(mkAvatar(this.dataset.name))">`
-                : `<div class="w-9 h-9 rounded-full ${avatarColor(name)} flex items-center justify-center text-white text-xs font-bold flex-shrink-0">${escHtml(initials(name))}</div>`;
-
-            const statusBadge = inside
-                ? `<span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-green-100 text-green-700">
-                       <span class="w-1.5 h-1.5 bg-green-500 rounded-full animate-pulse"></span>在室內
-                   </span>`
-                : `<span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-slate-100 text-slate-500">
-                       <span class="w-1.5 h-1.5 bg-slate-400 rounded-full"></span>已離開
-                   </span>`;
-
-            const exitCell = r.exited_at
-                ? `<span class="text-slate-700">${escHtml(r.exited_at)}</span>`
-                : `<span class="text-slate-300 italic">—</span>`;
-
-            return `<tr class="border-t border-slate-100 hover:bg-cyan-50/30 transition-colors">
-                <td class="px-4 py-3">
-                    <div class="flex items-center gap-2.5">
-                        ${avatarHtml}
-                        <span class="font-semibold text-slate-800">${escHtml(name)}</span>
+            <div class="mt-4 flex flex-wrap items-end justify-between gap-4">
+                <div class="flex min-w-0 items-center gap-3">
+                    <span class="title-ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l4 2"/></svg></span>
+                    <div class="min-w-0">
+                        <h1 class="text-3xl sm:text-4xl font-black">進出歷史紀錄</h1>
+                        <p class="text-base t-muted">成員進出紀錄與未知人員警報</p>
                     </div>
-                </td>
-                <td class="px-4 py-3 text-slate-600 whitespace-nowrap text-sm">${escHtml(r.entered_at)}</td>
-                <td class="px-4 py-3 whitespace-nowrap text-sm">${exitCell}</td>
-                <td class="px-4 py-3 text-center text-slate-600 font-medium text-sm">${fmtDuration(r.duration_min)}</td>
-                <td class="px-4 py-3 text-center">${statusBadge}</td>
-            </tr>`;
-        }).join('');
-    }
+                </div>
+                <span class="pill ok" style="padding: 6px 14px; font-size: 13px"><span id="room-count">— 人在室內</span></span>
+            </div>
 
-    function mkAvatar(name) {
-        const d = document.createElement('div');
-        d.className = `w-9 h-9 rounded-full ${avatarColor(name)} flex items-center justify-center text-white text-xs font-bold flex-shrink-0`;
-        d.textContent = initials(name);
-        return d;
-    }
+            <main class="mt-5 space-y-4">
 
-    function renderPagination(page, total_pages, total, per_page) {
-        const start = Math.min((page-1)*per_page+1, total);
-        const end   = Math.min(page*per_page, total);
-        document.getElementById('page-info').textContent =
-            total > 0 ? `顯示 ${start}–${end}，共 ${total.toLocaleString()} 筆` : '';
+                <!-- Filter bar -->
+                <div class="panel p-4 fade-in">
+                    <div class="flex flex-wrap items-end gap-3">
+                        <div class="flex-1 min-w-[160px]">
+                            <label class="block text-xs text-slate-500 mb-1">搜尋姓名</label>
+                            <div class="relative">
+                                <i class="fas fa-search absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 text-xs"></i>
+                                <input id="filter-search" type="text" placeholder="成員姓名..."
+                                    class="w-full pl-8 pr-3 py-2 text-sm rounded-xl bg-white/70 border border-slate-200 focus:outline-none focus:ring-2 focus:ring-blue-100 text-slate-700">
+                            </div>
+                        </div>
+                        <div>
+                            <label class="block text-xs text-slate-500 mb-1">開始日期</label>
+                            <input id="filter-from" type="date"
+                                class="px-3 py-2 text-sm rounded-xl bg-white/70 border border-slate-200 focus:outline-none focus:ring-2 focus:ring-blue-100 text-slate-700">
+                        </div>
+                        <div>
+                            <label class="block text-xs text-slate-500 mb-1">結束日期</label>
+                            <input id="filter-to" type="date"
+                                class="px-3 py-2 text-sm rounded-xl bg-white/70 border border-slate-200 focus:outline-none focus:ring-2 focus:ring-blue-100 text-slate-700">
+                        </div>
+                        <button onclick="loadHistory(1)"
+                            class="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white text-sm font-medium rounded-xl transition-colors flex items-center gap-2">
+                            <i class="fas fa-filter"></i> 篩選
+                        </button>
+                        <button onclick="clearFilters()"
+                            class="px-4 py-2 bg-white/70 hover:bg-white border border-slate-200 text-slate-600 text-sm rounded-xl transition-colors">
+                            清除
+                        </button>
+                    </div>
+                </div>
 
-        const btns = document.getElementById('page-buttons');
-        btns.innerHTML = '';
-        const addBtn = (html, pg, disabled=false, active=false) => {
-            const b = document.createElement('button');
-            b.className = `btn-page text-slate-600 ${active?'active':''}`;
-            b.innerHTML = html; b.disabled = disabled;
-            if (!disabled) b.onclick = () => loadHistory(pg);
-            btns.appendChild(b);
-        };
-        addBtn('<i class="fas fa-chevron-left text-xs"></i>', page-1, page<=1);
-        let pages = new Set([1, total_pages]);
-        for (let p=Math.max(1,page-2); p<=Math.min(total_pages,page+2); p++) pages.add(p);
-        let sorted=[...pages].sort((a,b)=>a-b), prev=0;
-        sorted.forEach(p => {
-            if (p-prev>1) { const s=document.createElement('span'); s.className='text-slate-400 text-xs px-1'; s.textContent='…'; btns.appendChild(s); }
-            addBtn(p, p, false, p===page); prev=p;
-        });
-        addBtn('<i class="fas fa-chevron-right text-xs"></i>', page+1, page>=total_pages);
-    }
+                <!-- Tabs -->
+                <div class="panel overflow-hidden fade-in">
+                    <div class="flex border-b border-slate-100">
+                        <button id="tab-entry" onclick="switchTab('entry')"
+                            class="flex-1 py-3 text-sm font-semibold flex items-center justify-center gap-2 transition-colors border-b-2 border-blue-500 text-blue-700">
+                            <i class="fas fa-door-open"></i> 人員進出紀錄
+                            <span id="tab-entry-count" class="text-xs bg-blue-100 text-blue-700 px-2 py-0.5 rounded-full"></span>
+                        </button>
+                        <button id="tab-unknown" onclick="switchTab('unknown')"
+                            class="flex-1 py-3 text-sm font-semibold flex items-center justify-center gap-2 transition-colors border-b-2 border-transparent text-slate-500 hover:text-slate-700">
+                            <i class="fas fa-user-secret"></i> 未知人員警報
+                            <span id="tab-unknown-count" class="text-xs bg-slate-100 text-slate-500 px-2 py-0.5 rounded-full"></span>
+                        </button>
+                    </div>
 
-    // ── unknown alerts ──────────────────────────────────────────────────────
-    async function loadUnknownAlerts() {
-        const grid = document.getElementById('unknown-grid');
-        grid.innerHTML = `<div class="col-span-full text-center py-12 text-slate-400"><i class="fas fa-spinner fa-spin mr-2"></i>載入中…</div>`;
-        try {
-            const res  = await fetch('/api/unknown-alerts');
-            const data = await res.json();
-            const alerts = data.alerts || [];
-            document.getElementById('tab-unknown-count').textContent = alerts.length || '';
-            if (!alerts.length) {
-                grid.innerHTML = `<div class="col-span-full text-center py-12 text-slate-400"><i class="fas fa-shield-alt text-3xl mb-2 block opacity-30"></i>尚無未知人員紀錄</div>`;
+                    <!-- Tab: Entry/Exit -->
+                    <div id="panel-entry">
+                        <div class="flex items-center justify-between px-5 py-2.5 bg-slate-50/50 border-b border-slate-100">
+                            <span id="total-label" class="text-xs text-slate-500"></span>
+                        </div>
+                        <div class="overflow-x-auto">
+                            <table class="w-full text-sm">
+                                <thead>
+                                    <tr class="bg-slate-50/60 text-slate-500 text-xs tracking-wide">
+                                        <th class="px-4 py-3 text-left font-medium">成員</th>
+                                        <th class="px-4 py-3 text-left font-medium">進入時間</th>
+                                        <th class="px-4 py-3 text-left font-medium">離開時間</th>
+                                        <th class="px-4 py-3 text-center font-medium">停留時間</th>
+                                        <th class="px-4 py-3 text-center font-medium">狀態</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="history-tbody">
+                                    <tr><td colspan="5" class="text-center py-12 text-slate-400">
+                                        <i class="fas fa-spinner fa-spin mr-2"></i>載入中…
+                                    </td></tr>
+                                </tbody>
+                            </table>
+                        </div>
+                        <div class="flex items-center justify-between px-5 py-3 border-t border-slate-100/80">
+                            <span id="page-info" class="text-xs text-slate-500"></span>
+                            <div id="page-buttons" class="flex items-center gap-1"></div>
+                        </div>
+                    </div>
+
+                    <!-- Tab: Unknown alerts -->
+                    <div id="panel-unknown" class="hidden">
+                        <div class="p-4 grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-3" id="unknown-grid">
+                            <div class="col-span-full text-center py-12 text-slate-400">
+                                <i class="fas fa-spinner fa-spin mr-2"></i>載入中…
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+            </main>
+        </div>
+    </div>
+
+    <script>
+        // --- 側邊選單（< 1024 px 為抽屜）、時鐘（與首頁相同）---
+        function toggleNav(open) {
+            const sb = document.getElementById('sidebar'), bd = document.getElementById('nav-backdrop');
+            if (!sb || !bd) return;
+            sb.classList.toggle('open', open);
+            bd.classList.toggle('hidden', !open);
+        }
+        document.addEventListener('keydown', e => { if (e.key === 'Escape') toggleNav(false); });
+        window.addEventListener('resize', () => { if (window.innerWidth >= 1024) toggleNav(false); });
+        (function shellClock() {
+            const now = new Date(), d = document.getElementById('clock-date'), t = document.getElementById('clock-time');
+            if (d) d.innerText = now.toLocaleDateString('zh-TW', { year: 'numeric', month: 'long', day: 'numeric', weekday: 'short' });
+            if (t) t.innerText = now.toLocaleTimeString('zh-TW', { hour12: false });
+            setTimeout(shellClock, 1005 - now.getMilliseconds());
+        })();
+    </script>
+
+    <script>
+        let currentPage = 1;
+        let totalPages  = 1;
+        let activeTab   = 'entry';
+
+        // ── helpers ────────────────────────────────────────────────────────────
+        function fmtDuration(min) {
+            if (min == null) return '—';
+            if (min < 1)  return '< 1 分鐘';
+            if (min < 60) return `${min} 分鐘`;
+            const h = Math.floor(min / 60), m = min % 60;
+            return m ? `${h} 小時 ${m} 分` : `${h} 小時`;
+        }
+
+        function initials(name) {
+            if (!name) return '?';
+            const p = name.trim().split(/\s+/);
+            return (p.length >= 2 ? p[0][0]+p[p.length-1][0] : name.slice(0,2)).toUpperCase();
+        }
+
+        // every name / server text that goes into innerHTML passes through this (a personnel name is free text)
+        function escHtml(s) {
+            return String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+        }
+
+        const AVATAR_COLORS = [
+            'bg-sky-700','bg-blue-600','bg-violet-600',
+            'bg-rose-600','bg-amber-700','bg-emerald-700'
+        ];
+        function avatarColor(name) {
+            let h = 0;
+            for (const c of (name||'?')) h = (h*31 + c.charCodeAt(0)) & 0xffff;
+            return AVATAR_COLORS[h % AVATAR_COLORS.length];
+        }
+
+        // ── tab switching ───────────────────────────────────────────────────────
+        function switchTab(tab) {
+            activeTab = tab;
+            ['entry','unknown'].forEach(t => {
+                const btn   = document.getElementById(`tab-${t}`);
+                const panel = document.getElementById(`panel-${t}`);
+                if (t === tab) {
+                    btn.classList.replace('border-transparent','border-blue-500');
+                    btn.classList.replace('text-slate-500','text-blue-700');
+                    panel.classList.remove('hidden');
+                } else {
+                    btn.classList.replace('border-blue-500','border-transparent');
+                    btn.classList.replace('text-blue-700','text-slate-500');
+                    panel.classList.add('hidden');
+                }
+            });
+            if (tab === 'unknown') loadUnknownAlerts();
+        }
+
+        // ── entry/exit history ──────────────────────────────────────────────────
+        async function loadHistory(page = 1) {
+            currentPage = page;
+            const search   = document.getElementById('filter-search').value.trim();
+            const dateFrom = document.getElementById('filter-from').value;
+            const dateTo   = document.getElementById('filter-to').value;
+
+            const params = new URLSearchParams({ page });
+            if (search)   params.append('search',    search);
+            if (dateFrom) params.append('date_from', dateFrom);
+            if (dateTo)   params.append('date_to',   dateTo);
+
+            const tbody = document.getElementById('history-tbody');
+            tbody.innerHTML = `<tr><td colspan="5" class="text-center py-12 text-slate-400">
+                <i class="fas fa-spinner fa-spin mr-2"></i>載入中…</td></tr>`;
+
+            try {
+                const res  = await fetch(`/api/room/history?${params}`);
+                const data = await res.json();
+                if (data.error) throw new Error(data.error);
+
+                totalPages = data.total_pages;
+                document.getElementById('total-label').textContent =
+                    data.total > 0 ? `共 ${data.total.toLocaleString()} 筆紀錄` : '';
+                document.getElementById('tab-entry-count').textContent =
+                    data.total > 0 ? data.total : '';
+
+                renderTable(data.records);
+                renderPagination(data.page, data.total_pages, data.total, data.per_page);
+            } catch (e) {
+                tbody.innerHTML = `<tr><td colspan="5" class="text-center py-12 text-red-400">
+                    <i class="fas fa-exclamation-circle mr-2"></i>${escHtml(e.message)}</td></tr>`;
+            }
+        }
+
+        function renderTable(records) {
+            const tbody = document.getElementById('history-tbody');
+            if (!records.length) {
+                tbody.innerHTML = `<tr><td colspan="5" class="text-center py-12 text-slate-400">
+                    <i class="fas fa-inbox mr-2 text-lg"></i><br>查無資料</td></tr>`;
                 return;
             }
-            grid.innerHTML = alerts.map(a => `
-                <div class="rounded-2xl overflow-hidden bg-white/70 border border-slate-100 shadow-sm hover:shadow-md transition group">
-                    <div class="aspect-video bg-slate-100 overflow-hidden">
-                        <img src="${escHtml(a.url)}?t=${Date.now()}" class="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
-                             onerror="this.parentElement.innerHTML='<div class=\'flex items-center justify-center h-full text-slate-300 text-3xl\'>📷</div>'">
-                    </div>
-                    <div class="px-3 py-2">
-                        <div class="flex items-center gap-1.5 mb-0.5">
-                            <span class="w-2 h-2 bg-amber-400 rounded-full flex-shrink-0"></span>
-                            <span class="text-xs font-semibold text-amber-700">未知人員</span>
+            tbody.innerHTML = records.map(r => {
+                const inside  = !r.exited_at;
+                const folder  = r.face_folder || '';
+                const name    = r.person_name || '—';
+
+                const avatarHtml = folder
+                    ? `<img src="/api/face-photo/${encodeURIComponent(folder)}" class="w-9 h-9 rounded-full object-cover flex-shrink-0"
+                           data-name="${escHtml(name)}" onerror="this.replaceWith(mkAvatar(this.dataset.name))">`
+                    : `<div class="w-9 h-9 rounded-full ${avatarColor(name)} flex items-center justify-center text-white text-xs font-bold flex-shrink-0">${escHtml(initials(name))}</div>`;
+
+                const statusBadge = inside
+                    ? `<span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-green-100 text-green-700">
+                           <span class="w-1.5 h-1.5 bg-green-500 rounded-full animate-pulse"></span>在室內
+                       </span>`
+                    : `<span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-slate-100 text-slate-600">
+                           <span class="w-1.5 h-1.5 bg-slate-400 rounded-full"></span>已離開
+                       </span>`;
+
+                const exitCell = r.exited_at
+                    ? `<span class="text-slate-700">${escHtml(r.exited_at)}</span>`
+                    : `<span class="text-slate-500 italic">—</span>`;
+
+                return `<tr class="border-t border-slate-100 hover:bg-blue-50/30 transition-colors">
+                    <td class="px-4 py-3">
+                        <div class="flex items-center gap-2.5">
+                            ${avatarHtml}
+                            <span class="font-semibold text-slate-800">${escHtml(name)}</span>
                         </div>
-                        <div class="text-xs text-slate-500">${escHtml(a.time)}</div>
-                    </div>
-                </div>`).join('');
-        } catch(e) {
-            grid.innerHTML = `<div class="col-span-full text-center py-8 text-red-400">載入失敗</div>`;
+                    </td>
+                    <td class="px-4 py-3 text-slate-600 whitespace-nowrap text-sm">${escHtml(r.entered_at)}</td>
+                    <td class="px-4 py-3 whitespace-nowrap text-sm">${exitCell}</td>
+                    <td class="px-4 py-3 text-center text-slate-600 font-medium text-sm">${fmtDuration(r.duration_min)}</td>
+                    <td class="px-4 py-3 text-center">${statusBadge}</td>
+                </tr>`;
+            }).join('');
         }
-    }
 
-    // ── room status ─────────────────────────────────────────────────────────
-    async function loadRoomStatus() {
-        try {
-            const d = await (await fetch('/api/room/status')).json();
-            document.getElementById('room-count').textContent = `${d.count} 人在室內`;
-        } catch(_) {}
-    }
+        function mkAvatar(name) {
+            const d = document.createElement('div');
+            d.className = `w-9 h-9 rounded-full ${avatarColor(name)} flex items-center justify-center text-white text-xs font-bold flex-shrink-0`;
+            d.textContent = initials(name);
+            return d;
+        }
 
-    function clearFilters() {
-        document.getElementById('filter-search').value = '';
-        document.getElementById('filter-from').value   = '';
-        document.getElementById('filter-to').value     = '';
+        function renderPagination(page, total_pages, total, per_page) {
+            const start = Math.min((page-1)*per_page+1, total);
+            const end   = Math.min(page*per_page, total);
+            document.getElementById('page-info').textContent =
+                total > 0 ? `顯示 ${start}–${end}，共 ${total.toLocaleString()} 筆` : '';
+
+            const btns = document.getElementById('page-buttons');
+            btns.innerHTML = '';
+            const addBtn = (html, pg, disabled=false, active=false) => {
+                const b = document.createElement('button');
+                b.className = `btn-page text-slate-600 ${active?'active':''}`;
+                b.innerHTML = html; b.disabled = disabled;
+                if (!disabled) b.onclick = () => loadHistory(pg);
+                btns.appendChild(b);
+            };
+            addBtn('<i class="fas fa-chevron-left text-xs"></i>', page-1, page<=1);
+            let pages = new Set([1, total_pages]);
+            for (let p=Math.max(1,page-2); p<=Math.min(total_pages,page+2); p++) pages.add(p);
+            let sorted=[...pages].sort((a,b)=>a-b), prev=0;
+            sorted.forEach(p => {
+                if (p-prev>1) { const s=document.createElement('span'); s.className='text-slate-400 text-xs px-1'; s.textContent='…'; btns.appendChild(s); }
+                addBtn(p, p, false, p===page); prev=p;
+            });
+            addBtn('<i class="fas fa-chevron-right text-xs"></i>', page+1, page>=total_pages);
+        }
+
+        // ── unknown alerts ──────────────────────────────────────────────────────
+        async function loadUnknownAlerts() {
+            const grid = document.getElementById('unknown-grid');
+            grid.innerHTML = `<div class="col-span-full text-center py-12 text-slate-400"><i class="fas fa-spinner fa-spin mr-2"></i>載入中…</div>`;
+            try {
+                const res  = await fetch('/api/unknown-alerts');
+                const data = await res.json();
+                const alerts = data.alerts || [];
+                document.getElementById('tab-unknown-count').textContent = alerts.length || '';
+                if (!alerts.length) {
+                    grid.innerHTML = `<div class="col-span-full text-center py-12 text-slate-400"><i class="fas fa-shield-alt text-3xl mb-2 block opacity-30"></i>尚無未知人員紀錄</div>`;
+                    return;
+                }
+                grid.innerHTML = alerts.map(a => `
+                    <div class="rounded-2xl overflow-hidden bg-white/70 border border-slate-100 shadow-sm hover:shadow-md transition group">
+                        <div class="aspect-video bg-slate-100 overflow-hidden">
+                            <img src="${escHtml(a.url)}?t=${Date.now()}" class="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                                 onerror="this.parentElement.innerHTML='<div class=\'flex items-center justify-center h-full text-slate-300 text-3xl\'>📷</div>'">
+                        </div>
+                        <div class="px-3 py-2">
+                            <div class="flex items-center gap-1.5 mb-0.5">
+                                <span class="w-2 h-2 bg-amber-400 rounded-full flex-shrink-0"></span>
+                                <span class="text-xs font-semibold text-amber-700">未知人員</span>
+                            </div>
+                            <div class="text-xs text-slate-500">${escHtml(a.time)}</div>
+                        </div>
+                    </div>`).join('');
+            } catch(e) {
+                grid.innerHTML = `<div class="col-span-full text-center py-8 text-red-400">載入失敗</div>`;
+            }
+        }
+
+        // ── room status ─────────────────────────────────────────────────────────
+        async function loadRoomStatus() {
+            try {
+                const d = await (await fetch('/api/room/status')).json();
+                document.getElementById('room-count').textContent = `${d.count} 人在室內`;
+            } catch(_) {}
+        }
+
+        function clearFilters() {
+            document.getElementById('filter-search').value = '';
+            document.getElementById('filter-from').value   = '';
+            document.getElementById('filter-to').value     = '';
+            loadHistory(1);
+        }
+
+        document.getElementById('filter-search').addEventListener('keydown', e => {
+            if (e.key === 'Enter') loadHistory(1);
+        });
+
         loadHistory(1);
-    }
-
-    document.getElementById('filter-search').addEventListener('keydown', e => {
-        if (e.key === 'Enter') loadHistory(1);
-    });
-
-    loadHistory(1);
-    loadRoomStatus();
-    setInterval(loadRoomStatus, 15000);
-</script>
+        loadRoomStatus();
+        setInterval(loadRoomStatus, 15000);
+    </script>
 </body>
 </html>

@@ -30,3 +30,9 @@ detection/door_debug/
 detection/guest_captures/
 detection/guests_today.json
 detection/guests_today.json.tmp
+
+# ⚙ 魚缸 standard ranges saved by the web (2026-11-17), lab data, not code
+tank_ranges.json
+tank_ranges.json.tmp
+access_tests.json
+access_tests.json.tmp

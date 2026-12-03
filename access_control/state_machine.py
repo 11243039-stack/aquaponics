@@ -112,11 +112,12 @@ def _phase0_compare_log(face_folder, state, now, *, branch, old_decision):
 
 # ── Live door gate (2026-11-06, door_gate.py; flags LIVE_EXIT_NEEDS_DOOR / LIVE_ENTER_NEEDS_DOOR) ──
 # Each gate record lives in person_state as 'gate_exit' / 'gate_enter':
-#   enforced  = the EXIT / ENTER is being held: {'since', 'ref', 'entered', 'path'} / {'since', 'reason'}
+#   enforced  = the EXIT / ENTER is being held: {'since', 'ref', 'in_from', 'path'} / {'since', 'reason'}
 #   'watch'   = log-only: the old rule already decided, the gate would have held it → followed until it is clear
 #               what enforcing would have done (seen again, door opened, 60 min, …) → one "then:" line.
-_INSIDE_CAMS = (1, 3, 'yolo')   # 攝影機 2 / 4 / 1 — 攝影機 3 (logical 2) looks out at the corridor
-_WEB = {1: '攝影機2', 2: '攝影機3', 3: '攝影機4', 'yolo': '攝影機1'}
+# 'gate_in_from' = since when G1 knows the person is inside (_gate_entered, door_gate.note_inside_from).
+_INSIDE_CAMS = door_gate.INSIDE_CAMS   # 攝影機 2 / 4 / 1 / 5 — 攝影機 3 (logical 2) looks out at the corridor
+_WEB = {1: '攝影機2', 2: '攝影機3', 3: '攝影機4', 'yolo': '攝影機1', 4: '攝影機5'}
 
 
 def _last_inside(state):
@@ -138,6 +139,18 @@ def _inside_enter_rule(state, now):
     return None
 
 
+def _gate_entered(state, now):
+    """Right after an ENTER: G1 knows the person is inside since the inside-camera sighting (攝影機 2 / 4 / 1) the
+    ENTER rested on (cam1 solo, yolo solo, cross); an ENTER from 攝影機 3 alone (cam2 solo) has none → 0, filled in
+    by the first inside sighting after it (door_gate.note_inside_from). Bookkeeping only. Never raises."""
+    try:
+        t = _last_inside(state)[0]
+        state['gate_in_from'] = t if now - t < cfg.ENTRY_WINDOW_SEC else 0.0
+    except Exception as ex:
+        state['gate_in_from'] = 0.0
+        log_error("gate:entered", f"⚠️ GATE | inside-since failed: {type(ex).__name__}: {ex}")
+
+
 def _gate_exit(face_folder, state, now, path):
     """G1, right before an EXIT → (go ahead?, lines to write after the 🚪 EXIT line).
     Enforced: no while no door opening explains the disappearance (one HELD line per hold).
@@ -145,13 +158,14 @@ def _gate_exit(face_folder, state, now, path):
     Never raises: an error = go ahead (old rule)."""
     try:
         name = state['name']
-        entered = _scalar(state.get('entered_at_timestamp') or 0)
-        ref = max(_last_inside(state)[0], entered)   # known inside until then (also with no inside sighting)
-        verdict, why = door_gate.exit_check(now, ref, entered)
+        last_in = _last_inside(state)[0]
+        in_from = door_gate.note_inside_from(state, last_in, _scalar(state.get('entered_at_timestamp') or 0))
+        ref = max(last_in, in_from)
+        verdict, why = door_gate.exit_check(now, last_in, in_from)
         g = state.get('gate_exit')
         if verdict is False and cfg.LIVE_EXIT_NEEDS_DOOR:
             if g is None:
-                state['gate_exit'] = {'since': now, 'ref': ref, 'entered': entered, 'path': path}
+                state['gate_exit'] = {'since': now, 'ref': ref, 'in_from': in_from, 'path': path}
                 elog(f"🚧 GATE  | {name} | EXIT ({path}): HELD — {why}; waits for a door opening "
                      f"(or {cfg.LIVE_GATE_NO_DOOR_STALE_SEC // 60} min unseen)")
             return False, []
@@ -163,7 +177,7 @@ def _gate_exit(face_folder, state, now, path):
             lines.append(f"🚧 GATE  | {name} | EXIT ({g['path']}) then: superseded by a new EXIT "
                          f"{now - g['since']:.0f}s later")
         if verdict is False:
-            state['gate_exit'] = {'since': now, 'ref': ref, 'entered': entered, 'path': path, 'watch': True}
+            state['gate_exit'] = {'since': now, 'ref': ref, 'in_from': in_from, 'path': path, 'watch': True}
         e = state.get('gate_enter')
         if e is not None and e.get('watch'):
             state.pop('gate_enter')
@@ -210,6 +224,9 @@ def _gate_follow(face_folder, state, now):
     One "then:" line each — the numbers that decide whether to enforce. Never raises."""
     try:
         name = state['name']
+        if state['inside']:     # the first inside sighting after an ENTER from 攝影機 3 alone (G1's "known inside")
+            door_gate.note_inside_from(state, _last_inside(state)[0],
+                                       _scalar(state.get('entered_at_timestamp') or 0))
         g = state.get('gate_exit')
         if g is not None:
             watch, end = g.get('watch'), None
@@ -224,7 +241,7 @@ def _gate_follow(face_folder, state, now):
                         state['exit_pending'] = False
                         state['exit_started_at'] = 0
                 elif watch:
-                    v, why = door_gate.exit_check(now, g['ref'], g['entered'])
+                    v, why = door_gate.exit_check(now, g['ref'], g['in_from'])
                     if v:
                         end = f"{why} → {pre}EXIT {now - g['since']:.0f}s after the old rule's"
                     elif v is None:
@@ -262,6 +279,59 @@ def _gate_follow(face_folder, state, now):
         log_error("gate:follow", f"⚠️ GATE | follow failed: {type(ex).__name__}: {ex}")
 
 
+def _leave_start(state, now):
+    """🧪 LEAVE (LIVE_ENTER_LEAVING_LOG, log-only): right after a 'cam1 solo' ENTER — was it someone walking out?
+    → lines to write after the 🚪 ENTER line. Never raises, never changes a decision."""
+    try:
+        if not cfg.LIVE_ENTER_LEAVING_LOG:
+            return []
+        v, why, n = door_gate.leaving_check(now, _last_inside(state)[0], now)
+        state['gate_leave'] = {'since': now, 'v0': v, 'n': n}
+        tag = "would hold" if v is False else "ok" if v else "not checked"
+        return [f"🧪 LEAVE | {state['name']} | ENTER (cam1 solo): {tag} — {why}"]
+    except Exception as ex:
+        log_error("gate:leave", f"⚠️ LEAVE | check failed: {type(ex).__name__}: {ex}")
+        return []
+
+
+def _leave_follow(state, now):
+    """Each tick: how did a followed 'cam1 solo' ENTER end? One "then:" line when something says so, or after
+    LIVE_GATE_FOLLOW_SEC. Log-only. Never raises."""
+    try:
+        g = state.get('gate_leave')
+        if g is None:
+            return
+        name, age, end = state['name'], now - g['since'], None
+        if not state['inside']:
+            v, why, n = door_gate.leaving_check(now, _last_inside(state)[0], g['since'])
+            door = f", door #{n} in between" if n is not None else ", no door opening seen"
+            end = (f"EXIT by the old rule {age:.0f}s after the ENTER{door}"
+                   + (" → someone walking out: an ENTER/EXIT pair the check would have stopped"
+                      if g['v0'] is False else " → an ENTER/EXIT pair"))
+        else:
+            v, why, n = door_gate.leaving_check(now, _last_inside(state)[0], g['since'])
+            if v is None and g['v0'] is not None:
+                end = f"not checked any more ({why})"
+            elif g['v0'] is False and v:
+                end = f"{why} → the ENTER was right (if enforced: ENTER {age:.0f}s late)"
+            elif age >= cfg.LIVE_GATE_FOLLOW_SEC:
+                if v is False and g['v0'] is False:
+                    end = (f"no inside sighting for {cfg.LIVE_GATE_FOLLOW_SEC}s after the door shut ({why}) "
+                           f"→ if enforced: no ENTER (walked out)")
+                elif v is False:
+                    end = (f"{why} — a door opening after the ENTER and not seen inside since "
+                           f"→ walking out? (the check at the ENTER could not know)")
+                else:
+                    state.pop('gate_leave')     # nothing new: no line
+                    return
+        if end:
+            state.pop('gate_leave')
+            elog(f"🧪 LEAVE | {name} | ENTER (cam1 solo) then: {end}")
+    except Exception as ex:
+        state.pop('gate_leave', None)
+        log_error("gate:leave", f"⚠️ LEAVE | follow failed: {type(ex).__name__}: {ex}")
+
+
 def _execute_exit(face_folder, state, now, path, reason, last_cam, note=None):
     """One EXIT — the steps each EXIT path used to repeat inline (2026-11-06: moved here unchanged, so the
     G1 gate sits in one place). Returns False, doing nothing, while the gate holds it."""
@@ -286,6 +356,9 @@ def _execute_exit(face_folder, state, now, path, reason, last_cam, note=None):
     elog(f"🚪 EXIT  | {name} | {reason}")
     for line in gate_lines:
         elog(line)
+    cam5 = st.cam5_would_line(face_folder, name, now, f"EXIT ({path})")   # 🧪 log-only, None = nothing to say
+    if cam5:
+        elog(cam5)
     threading.Thread(target=_do_notify_exit,
                      args=(name, face_folder, dur, cam_db_id(last_cam)),
                      daemon=True).start()
@@ -307,6 +380,7 @@ def unified_state_machine():
             with person_state_lock:
                 for face_folder, state in list(person_state.items()):
                     _gate_follow(face_folder, state, now)
+                    _leave_follow(state, now)       # 🧪 LEAVE, log-only
                     cam1      = now - _scalar(state['last_seen'].get(1,      0)) < cfg.ENTRY_WINDOW_SEC
                     cam2      = now - _scalar(state['last_seen'].get(2,      0)) < cfg.ENTRY_WINDOW_SEC
                     cam3      = now - _scalar(state['last_seen'].get(3,      0)) < cfg.EXIT_WINDOW_SEC
@@ -361,6 +435,7 @@ def unified_state_machine():
                             state['entered_at']   = datetime.now()
                             state['entered_at_timestamp'] = time.time()
                             state['exit_pending'] = False
+                            _gate_entered(state, now)       # G1: since when they are known inside
                             name   = state['name']
                             # DB cam_id = 觸發 ENTER 的鏡頭（舊寫法一律寫 1）
                             enter_cam = (1 if cam1_solo else
@@ -370,6 +445,9 @@ def unified_state_machine():
                             elog(f"🚪 ENTER | {name} | {reason}")
                             for line in gate_lines:
                                 elog(line)
+                            if cam1_solo:                   # 🧪 LEAVE: someone walking out? (log-only)
+                                for line in _leave_start(state, now):
+                                    elog(line)
                             record_entry(name)
                             events._save_event_capture("ENTER", face_folder)
                             with events.event_capture_lock:
@@ -398,7 +476,9 @@ def unified_state_machine():
                             yolo_still_sees = now - _scalar(state['last_seen'].get('yolo', 0)) < cfg.PRESENCE_WINDOW_SEC
                             cam2_still_sees = now - _scalar(state['last_seen'].get(2, 0)) < cfg.PRESENCE_WINDOW_SEC
                             cam3_still_sees = now - _scalar(state['last_seen'].get(3, 0)) < cfg.PRESENCE_WINDOW_SEC
-                            still_sees = cam2_still_sees or cam3_still_sees or yolo_still_sees
+                            # 攝影機 5 (logical 4, inside): has a last_seen only with CAM5_LIVE_SIGHTINGS
+                            cam5_still_sees = now - _scalar(state['last_seen'].get(4, 0)) < cfg.PRESENCE_WINDOW_SEC
+                            still_sees = cam2_still_sees or cam3_still_sees or yolo_still_sees or cam5_still_sees
                             
                             # If person was seen in door AND no indoor/exit cams see them after delay → EXIT
                             # YOLO-desk veto (กติกาเดียวกับ old logic): กล้องสุดท้ายที่เห็นคือ YOLO (全景/โต๊ะ)
@@ -417,7 +497,7 @@ def unified_state_machine():
                                               _last_cam_new)
                             # If person was seen in door but still seen by indoor/exit cams → cancel EXIT
                             elif last_door_seen and door_cooled and still_sees:
-                                src = "CAM2" if cam2_still_sees else ("CAM3" if cam3_still_sees else "YOLO")
+                                src = "CAM2" if cam2_still_sees else ("CAM3" if cam3_still_sees else ("YOLO" if yolo_still_sees else "CAM5(攝影機5)"))
                                 # คนที่อยู่ในห้องปกติจะตรงเงื่อนไขนี้ทุก tick — พิมพ์เต็มเฉพาะ tick ที่
                                 # มี exit_pending จริง (transition) ส่วนที่เหลือเขียนเฉพาะตอน src เปลี่ยน
                                 # (dprint เขียนลงไฟล์เสมอ → เดิมได้ 1 บรรทัด/วินาที/คน)
@@ -438,7 +518,7 @@ def unified_state_machine():
                                               _last_cam_new)
                             # If person was seen in exit zone but still seen by indoor/exit cams → cancel EXIT
                             elif last_exit_zone_seen and exit_zone_cooled and still_sees:
-                                src = "CAM2" if cam2_still_sees else ("CAM3" if cam3_still_sees else "YOLO")
+                                src = "CAM2" if cam2_still_sees else ("CAM3" if cam3_still_sees else ("YOLO" if yolo_still_sees else "CAM5(攝影機5)"))
                                 if state['exit_pending']:
                                     state['exit_pending']    = False
                                     state['exit_started_at'] = 0
@@ -503,7 +583,9 @@ def unified_state_machine():
                             yolo_still_sees = now - _scalar(state['last_seen'].get('yolo', 0)) < cfg.PRESENCE_WINDOW_SEC
                             cam2_still_sees = now - _scalar(state['last_seen'].get(2, 0)) < cfg.PRESENCE_WINDOW_SEC
                             cam3_still_sees = now - _scalar(state['last_seen'].get(3, 0)) < cfg.PRESENCE_WINDOW_SEC
-                            still_sees = cam2_still_sees or cam3_still_sees or yolo_still_sees
+                            # 攝影機 5 (logical 4, inside): has a last_seen only with CAM5_LIVE_SIGHTINGS
+                            cam5_still_sees = now - _scalar(state['last_seen'].get(4, 0)) < cfg.PRESENCE_WINDOW_SEC
+                            still_sees = cam2_still_sees or cam3_still_sees or yolo_still_sees or cam5_still_sees
 
                             # Grace period: if just entered (< 30s), never allow EXIT
                             # regardless of whether cameras see the person (covers blind spots)
@@ -519,7 +601,7 @@ def unified_state_machine():
                                     # กล้องยังเห็นคนอยู่ → ไม่ใช่ exit จริง ยกเลิก
                                     state['exit_pending']    = False
                                     state['exit_started_at'] = 0
-                                    src = "CAM2" if cam2_still_sees else ("CAM3" if cam3_still_sees else "YOLO")
+                                    src = "CAM2" if cam2_still_sees else ("CAM3" if cam3_still_sees else ("YOLO" if yolo_still_sees else "CAM5(攝影機5)"))
                                     print(f"↩️ EXIT TIMEOUT CANCELLED: {state['name']} — {src} still visible")
                                 else:
                                     # Timeout fallback — waited too long, force EXIT
@@ -533,7 +615,7 @@ def unified_state_machine():
                                                   "所有鏡頭都看不見", last_active_cam)
                                 else:
                                     # still sees → cancel EXIT (exclude CAM1)
-                                    src = "CAM2" if cam2_still_sees else ("CAM3" if cam3_still_sees else "YOLO")
+                                    src = "CAM2" if cam2_still_sees else ("CAM3" if cam3_still_sees else ("YOLO" if yolo_still_sees else "CAM5(攝影機5)"))
                                     state['exit_pending']    = False
                                     state['exit_started_at'] = 0
                                     print(f"↩️ EXIT CANCELLED: {state['name']} — {src} still visible")

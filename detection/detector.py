@@ -29,6 +29,7 @@ from . import runtime
 from .face_utils import recognize_face
 from .log_utils import dprint, dprint_on_change, elog, iprint, log_error
 from . import tuning_log as tl   # 🎛 log ปรับจูน (log-only — ปิดได้ด้วย cfg.TUNING_LOG)
+from . import hires              # HIRES_CAPTURE: high-res face crops (2026-12-03)
 
 # YOLO models
 model = None          # YOLO cam — uses track() (single thread, no lock needed)
@@ -65,6 +66,7 @@ def _folder_of(result, name):
 # Face recognition globals
 face_results             = {}
 face_pending_frame       = None
+face_pending_hi          = None   # HIRES_CAPTURE: full-res frame of face_pending_frame (or None)
 face_pending_items       = []
 face_pending_lock        = threading.Lock()
 face_work_event          = threading.Event()
@@ -78,8 +80,8 @@ track_buffer_lock     = threading.Lock()
 face_recognition_ran_once = False   # True after first recognition cycle completes
 
 # Best-frame buffers: keep up to N frames per surv cam, pick sharpest for recognition
-best_frame_buffers = {1: [], 2: [], 3: []}
-best_frame_locks   = {1: threading.Lock(), 2: threading.Lock(), 3: threading.Lock()}
+best_frame_buffers = {c: [] for c in cfg.SURV_IDS}
+best_frame_locks   = {c: threading.Lock() for c in cfg.SURV_IDS}
 
 
 def _compute_iou(box_a, box_b):
@@ -174,10 +176,108 @@ def _crop_face_from_box(img, box, head_ratio=0.30):
     return face_img, True
 
 
+def _wide_face_crop(img, box):
+    """SURV_WIDE_FACE_CROP: the door shadow's upper-body crop (door_vision.wide_crop) of a YOLO box.
+    Returns (crop, ok) like _crop_face_from_box."""
+    crop = door_vision.wide_crop(img, tuple(map(float, box.xyxy[0])))[0]
+    return (crop, True) if crop.size else (None, False)
+
+
+def _cut(img, box, wide):
+    return _wide_face_crop(img, box) if wide else _crop_face_from_box(img, box)
+
+
+def _live_face_crop(cam, lo_img, hi_img, box, wide):
+    """The live face crop of one YOLO box (box in 640×480 coords). HIRES_CAPTURE="on" + a high-res frame: the same
+    crop cut from the high-res frame (box mapped by hires.to_hi); otherwise from the 640×480 frame (old path).
+    Returns (crop, ok, scale): scale = high-res px per 640×480 px of the crop (1.0 = 640×480 crop)."""
+    if hires.mode() == "on" and hi_img is not None:
+        try:
+            crop, ok = _cut(hi_img, hires.HiBox(hires.to_hi(cam, box.xyxy[0])), wide)
+            if ok:
+                return crop, ok, hires.scale(cam)
+        except Exception as ex:
+            log_error(f"hires:crop{cam}", f"⚠️ HIRES | high-res crop failed cam {cam}: {type(ex).__name__}: {ex}")
+    crop, ok = _cut(lo_img, box, wide)
+    return crop, ok, 1.0
+
+
+def _hires_compare(cam, tid, hi_img, box, wide, old_result, old_crop):
+    """🧪 HIRES_CAPTURE="log": read the same crop cut from the high-res frame (quiet recognize_face) and log how it
+    compares with the live 640×480 read. Never changes a decision, never raises."""
+    if hires.mode() != "log" or hi_img is None:
+        return
+    try:
+        crop, ok = _cut(hi_img, hires.HiBox(hires.to_hi(cam, box.xyxy[0])), wide)
+        new = recognize_face(crop, _rules(), cam_id=0 if cam == 'yolo' else cam, quiet=True) if ok             else {"status": "unknown"}
+        o, h = _crop_who(old_result), _crop_who(new)
+        tl.tlog(cam, 'HIRES',
+                f"tid={tid} 640 {old_crop.shape[1]}x{old_crop.shape[0]}px → {_crop_txt(old_result)} | "
+                f"HD {crop.shape[1] if ok else 0}x{crop.shape[0] if ok else 0}px → {_crop_txt(new)}")
+        hires.tally('live', cam, o, h)
+    except Exception as ex:
+        log_error("hires:compare", f"⚠️ HIRES | compare failed (log-only): {type(ex).__name__}: {ex}")
+
+
+# 🧪 SURV_WIDE_FACE_CROP=False: live top-30 % read vs a quiet wide-crop read, per camera (summary every N s)
+_crop_lock  = threading.Lock()
+_crop_stats = {}
+_crop_since = [time.time()]
+
+
+def _crop_who(r):
+    return (r.get("face_folder") or r.get("name")) if r.get("name") and r.get("status") != "unknown" else None
+
+
+def _crop_txt(r):
+    who = _crop_who(r)
+    if who:
+        return f"{who} {r.get('confidence', 0):.2f}"
+    return f"unknown(cand {r.get('candidate')} {r.get('candidate_confidence', 0)})" if r.get("candidate") else "unknown"
+
+
+def _crop_compare(cam_id, tid, img, box, old_result, old_crop):
+    """Log-only: read the wide crop of the current frame (quiet recognize_face) and log how it compares with the
+    live read of the top-30 % crop. Never changes a decision, never raises."""
+    try:
+        wide, ok = _wide_face_crop(img, box)
+        new = recognize_face(wide, _rules(), cam_id=cam_id, quiet=True) if ok else {"status": "unknown"}
+        o, w = _crop_who(old_result), _crop_who(new)
+        tl.tlog(cam_id, 'CROP',
+                f"tid={tid} top30 {old_crop.shape[1]}x{old_crop.shape[0]}px → {_crop_txt(old_result)} | "
+                f"wide {wide.shape[1] if ok else 0}x{wide.shape[0] if ok else 0}px → {_crop_txt(new)}")
+        now = time.time()
+        with _crop_lock:
+            s = _crop_stats.setdefault(cam_id, {"n": 0, "old": 0, "wide": 0, "wide_only": {}, "old_only": 0,
+                                                "differ": 0})
+            s["n"] += 1
+            s["old"] += bool(o)
+            s["wide"] += bool(w)
+            if w and not o:
+                s["wide_only"][w] = s["wide_only"].get(w, 0) + 1
+            elif o and not w:
+                s["old_only"] += 1
+            elif o and w and o != w:
+                s["differ"] += 1
+            if now - _crop_since[0] < cfg.CROP_COMPARE_SUMMARY_SEC:
+                return
+            mins = (now - _crop_since[0]) / 60
+            lines = [f"🧪 CROP 攝影機 {c + 1} (logical {c}) last {mins:.0f} min: {v['n']} live face reads — "
+                     f"top-30% crop identified {v['old']}, wide crop {v['wide']} (wide only {v['wide_only'] or 0}, "
+                     f"top-30% only {v['old_only']}, different person {v['differ']}) — SURV_WIDE_FACE_CROP=False"
+                     for c, v in sorted(_crop_stats.items())]
+            _crop_stats.clear()
+            _crop_since[0] = now
+        for line in lines:
+            dprint(line)
+    except Exception as ex:
+        log_error("crop:compare", f"⚠️ CROP | compare failed (log-only): {type(ex).__name__}: {ex}")
+
+
 def yolo_capture_loop():
     """Background thread: capture from YOLO_CAM_IDX, run YOLO, store in yolo_frame."""
     global model, current_person_count, daily_detection_total, last_detection_timestamp
-    global face_pending_frame, face_pending_items, face_recognition_ran_once
+    global face_pending_frame, face_pending_items, face_recognition_ran_once, face_pending_hi
     global best_frame_buffers
 
     frame_interval = 1.0 / 10   # 10 fps target
@@ -224,8 +324,8 @@ def yolo_capture_loop():
                     print(f"🔄 YOLO CAM (index {capture.YOLO_CAM_IDX}): 強制重新連接 (逾時 {now - last_frame_time:.1f}s)")
                 new_cap = cv2.VideoCapture(capture.YOLO_CAM_IDX, cv2.CAP_MSMF)
                 if new_cap.isOpened():
-                    new_cap.set(cv2.CAP_PROP_FRAME_WIDTH,  640)
-                    new_cap.set(cv2.CAP_PROP_FRAME_HEIGHT, 480)
+                    new_cap.set(cv2.CAP_PROP_FRAME_WIDTH,  hires.open_size('yolo')[0])
+                    new_cap.set(cv2.CAP_PROP_FRAME_HEIGHT, hires.open_size('yolo')[1])
                     new_cap.set(cv2.CAP_PROP_BUFFERSIZE,   1)
                     capture._flush_camera(new_cap)
                     time.sleep(1)   # warmup before going online
@@ -239,6 +339,7 @@ def yolo_capture_loop():
                 continue
 
             last_frame_time = time.time()
+            img, hi = hires.split('yolo', img)   # HIRES_CAPTURE: lo = old 640×480 view, hi = full frame (or None)
 
             local_count += 1
 
@@ -315,6 +416,7 @@ def yolo_capture_loop():
                 if last_boxes and local_count % (detect_every * 5) == 0:
                     with face_pending_lock:
                         face_pending_frame = img.copy()
+                        face_pending_hi    = hi
                         face_pending_items = list(zip(last_track_ids, last_boxes))
                         face_work_event.set()
 
@@ -416,6 +518,7 @@ def yolo_capture_loop():
             if ret:
                 with capture.yolo_lock:
                     capture.yolo_frame        = buf.tobytes()
+                    capture.yolo_hires        = hi
                     capture.yolo_frame_count += 1
 
             elapsed = time.time() - t0
@@ -485,18 +588,21 @@ def face_recognition_loop():
       - If any crop succeeds → tag track_id in track_identity → update person_state
     """
     global face_pending_frame, face_pending_items, face_results
-    global face_recognition_ran_once
+    global face_recognition_ran_once, face_pending_hi
 
     while runtime.running:
         try:
             img     = None
+            hi      = None
             items   = []   # list of (track_id, box)
 
             with face_pending_lock:
                 if face_pending_frame is not None and face_pending_items:
                     img   = face_pending_frame.copy()
+                    hi    = face_pending_hi
                     items = list(face_pending_items)
                     face_pending_frame = None
+                    face_pending_hi    = None
                     face_pending_items = []
 
             if img is None:
@@ -527,17 +633,19 @@ def face_recognition_loop():
                     if tid not in track_first_seen:
                         track_first_seen[tid] = now
 
-                    # Crop head region from current frame
-                    face_img, ok = _crop_face_from_box(img, box)
+                    # Crop head region from current frame (HIRES_CAPTURE="on": cut from the high-res frame)
+                    face_img, ok, crop_scale = _live_face_crop('yolo', img, hi, box, wide=False)
                     if not ok:
                         continue
 
                     # 🎛 TUNING: พยายามจับหน้า (กล้องมุมกว้าง)
                     tl.tlog('yolo', 'FACETRY',
-                            f"tid={tid} crop={face_img.shape[1]}x{face_img.shape[0]}px source=current")
+                            f"tid={tid} crop={face_img.shape[1]}x{face_img.shape[0]}px source=current"
+                            f"{' HD' if crop_scale != 1.0 else ''}")
 
                     # Try recognize on the current crop
                     result = recognize_face(face_img, _rules(), cam_id=0)
+                    _hires_compare('yolo', tid, hi, box, False, result, face_img)   # 🧪 HIRES_CAPTURE="log" only
                     name   = result.get("name")
                     status = result.get("status", "unknown")
 
@@ -625,10 +733,22 @@ def _feed_surv_sighting(cam_id, name, result, in_door_flag, in_exit_flag, rec_im
     Same per-camera rules as before (moved out of surv_detect_loop so B3 can call it
     once per person): cam2 / cam3 go through _cast_vote, cam1 marks the door when
     CAM1_SEEN_AS_DOOR, cam3 still passes no exit-zone flag.
+    cam4 = 攝影機 5 (2026-11-14): an INSIDE camera. CAM5_LIVE_SIGHTINGS=False (log-only) → no sighting, no occupancy,
+    no event-capture frame; only remembered for the "🧪 CAM5" line the state machine writes at an EXIT. True → the
+    else branch below (vote, update_sighting without door / exit-zone flags: zones.json has no '4').
     """
     status = result.get("status")
     face_folder = _folder_of(result, name)
     conf = result.get("confidence", 0.0)
+    if cam_id == 4 and not acc_cfg.CAM5_LIVE_SIGHTINGS:
+        st.note_cam5_shadow(face_folder, conf)
+        dprint_on_change(
+            f"cam5_would:{face_folder}", "seen",
+            f"🧪 CAM5 (攝影機5) sees {name} ({status}) conf={conf:.2f} — log-only "
+            f"(CAM5_LIVE_SIGHTINGS=True would update_sighting as an inside camera)",
+            heartbeat=300,
+        )
+        return
     print(f"👁️  CAM{cam_id} sees {name} ({status}) conf={conf:.2f} → calling update_sighting")
 
     if cam_id == 2:
@@ -676,6 +796,7 @@ def surv_detect_loop(cam_id):
     continuity (avoids sharing YOLO's built-in tracker state across cameras).
     Per-track face-crop buffer retries identification across frames.
     cam1 → triggers ENTER   cam3 → triggers EXIT pending   cam2 → updates identity timestamps
+    cam4 (攝影機 5) → inside presence only (CAM5_LIVE_SIGHTINGS), never an ENTER, no unknown alert
     """
     global surv_model
 
@@ -702,6 +823,7 @@ def surv_detect_loop(cam_id):
 
             with capture.surv_locks[cam_id]:
                 frame_bytes = capture.surv_frames.get(cam_id)
+                hi          = capture.surv_hires.get(cam_id)   # HIRES_CAPTURE: full-res frame of frame_bytes
 
             if frame_bytes is None or surv_model is None or not capture.surv_online.get(cam_id):
                 time.sleep(cfg.SURV_DETECT_INTERVAL)
@@ -794,7 +916,7 @@ def surv_detect_loop(cam_id):
                     if t not in alive:
                         del surv_track_born[t]
                 # 🧪 door shadow: every YOLO run (also 0 boxes) → its own tracker + face reads (never raises)
-                door_vision.submit_surv(cam_id, now, img, raw_boxes)
+                door_vision.submit_surv(cam_id, now, img, raw_boxes, hi=hi)
                 capture.note_surv_boxes(cam_id, now, raw_boxes)   # web view boxes (never raises)
             else:  # 🧪 door shadow: motion-skipped → same people in view, keep their tracks (never raises)
                 door_vision.note_still(cam_id, now)
@@ -806,7 +928,7 @@ def surv_detect_loop(cam_id):
                 max_conf  = max(float(b.conf[0]) for b in raw_boxes)
                 score     = max_conf * 0.6 + sharpness * 0.4
                 with best_frame_locks[cam_id]:
-                    best_frame_buffers[cam_id].append((score, img.copy(), list(raw_boxes)))
+                    best_frame_buffers[cam_id].append((score, img.copy(), list(raw_boxes), hi))
                     if len(best_frame_buffers[cam_id]) > cfg.BEST_FRAME_BUFFER_SIZE:
                         best_frame_buffers[cam_id].pop(0)
 
@@ -861,12 +983,14 @@ def surv_detect_loop(cam_id):
 
             # ── Select best-scoring frame from buffer for face recognition ──
             rec_img = img
+            rec_hi  = hi
             rec_source = "current"
             with best_frame_locks[cam_id]:
                 if best_frame_buffers[cam_id]:
                     best_entry = max(best_frame_buffers[cam_id], key=lambda x: x[0])
                     if best_entry[0] > 0.5:
                         rec_img = best_entry[1]
+                        rec_hi  = best_entry[3] if len(best_entry) > 3 else None
                         rec_source = f"best({best_entry[0]:.3f})"
                     else:
                         rec_source = f"current(best_in_buffer={best_entry[0]:.3f}<=0.5)"
@@ -990,14 +1114,17 @@ def surv_detect_loop(cam_id):
                     continue
                 last_face_time[tid] = now
 
-                # Crop head region (from best available frame)
-                face_img, ok = _crop_face_from_box(rec_img, box)
+                # Crop head region (from best available frame) — or the wide crop of this frame (SURV_WIDE_FACE_CROP)
+                # HIRES_CAPTURE="on": the same crop cut from that frame's high-res copy
+                wide = cfg.SURV_WIDE_FACE_CROP
+                crop_lo, crop_hi = (img, hi) if wide else (rec_img, rec_hi)
+                face_img, ok, crop_scale = _live_face_crop(cam_id, crop_lo, crop_hi, box, wide)
                 if not ok:
                     continue
 
-                # Minimum face crop width filter (skip tiny/distant faces)
+                # Minimum face crop width filter (skip tiny/distant faces) — in 640×480 px, also for a high-res crop
                 min_crop_w = cfg.MIN_FACE_CROP_WIDTH.get(cam_id, 0)
-                if min_crop_w and face_img.shape[1] < min_crop_w:
+                if min_crop_w and face_img.shape[1] / crop_scale < min_crop_w:
                     dprint(f"🚫 CAM{cam_id} TRACK {tid}: face crop too small ({face_img.shape[1]}px < {min_crop_w}px) — skipping")
                     # 🎛 TUNING: face เล็กเกินไป (ตามกล้องหรืออยู่ไกล) — แก้=ขยับ/หมุนกล้องเข้าหาโดยลึก
                     tl.tlog(cam_id, 'FACETRY',
@@ -1006,9 +1133,17 @@ def surv_detect_loop(cam_id):
 
                 # 🎛 TUNING: พยายามจับหน้า (กล้องกลุ่ม 1-3)
                 tl.tlog(cam_id, 'FACETRY',
-                        f"tid={tid} crop={face_img.shape[1]}x{face_img.shape[0]}px source={rec_source}")
+                        f"tid={tid} crop={face_img.shape[1]}x{face_img.shape[0]}px "
+                        f"source={'current(wide)' if cfg.SURV_WIDE_FACE_CROP else rec_source}"
+                        f"{' HD' if crop_scale != 1.0 else ''}")
 
                 result = recognize_face(face_img, _rules(), cam_id=cam_id)
+                if not cfg.SURV_WIDE_FACE_CROP:
+                    if crop_scale != 1.0 and hi is not None:   # HIRES on: wide crop of the current high-res frame
+                        _crop_compare(cam_id, tid, hi, hires.HiBox(hires.to_hi(cam_id, box.xyxy[0])), result, face_img)
+                    else:
+                        _crop_compare(cam_id, tid, img, box, result, face_img)   # 🧪 log-only
+                _hires_compare(cam_id, tid, crop_hi, box, wide, result, face_img)   # 🧪 HIRES_CAPTURE="log" only
                 r_name   = result.get("name")
                 r_status = result.get("status", "unknown")
                 if not (r_name and r_status != "unknown"):
@@ -1024,7 +1159,8 @@ def surv_detect_loop(cam_id):
                     surv_track_first_seen.pop(tid, None)  # cancel deferred alert
                     identified_any = True
                     final_result   = result
-                    elog(f"👁  CAM{cam_id} | {r_name} ({r_status}) conf={result.get('confidence',0):.2f}")
+                    elog(f"👁  CAM{cam_id}{'(攝影機5)' if cam_id == 4 else ''} | {r_name} ({r_status}) "
+                         f"conf={result.get('confidence',0):.2f}")
                 else:
                     if tid not in surv_track_first_seen:
                         surv_track_first_seen[tid] = now

@@ -276,6 +276,48 @@ read(2, t2, "Y"); read(3, t2 + 3, "Y")
 dl.tick(at(2, 59)); x1 = not kinds("EXIT"); dl.tick(at(3, 0, 30)); dl.tick(at(3, 10))
 check("N: 03:00 night close exactly once, notify no",
       x1 and len(kinds("EXIT", "Y")) == 1 and "rule N" in kinds("EXIT")[0][2] and notify_of(kinds("EXIT")[0]).startswith("no"))
+# ── EXIT O (2026-12-03): frontal 攝影機3 read of someone inside, door shut, after an opening since last seen inside ──
+def o_setup():
+    fresh(); enter_via_A("X", t)                       # inside since t + 4
+    read(1, t + 100, near=False)                       # last seen inside (far 攝影機2 read → no EXIT D candidate)
+    dl.on_door(True, t + 103); dl.on_door(False, t + 108)
+
+
+o_setup(); read(2, t + 109, track=21)
+check("O: inside → door opening → 攝影機3 frontal read after the shut → EXIT O, notify yes, out of the room",
+      len(kinds("EXIT")) == 1 and "rule O" in kinds("EXIT")[0][2] and notify_of(kinds("EXIT")[0]) == "yes"
+      and "last seen inside" in kinds("EXIT")[0][2] and dl.snapshot()['inside'] == [], str(kinds("EXIT")))
+read(2, t + 200, track=22); read(3, t + 204)
+check("O: …comes back later (攝影機3 → 攝影機4) → ENTER A again (before: still 'inside', no ENTER)",
+      len(kinds("ENTER")) == 2 and dl.snapshot()['inside'] == ["X"])
+fresh(); enter_via_A("X", t); read(2, t + 300)
+check("O: no door opening since they came in → HINT 'no EXIT O' (wrong match / classroom door), stays inside",
+      not kinds("EXIT") and "no EXIT O: no door opening" in kinds("HINT")[-1][2] and dl.snapshot()['inside'] == ["X"])
+o_setup(); read(3, t + 112); read(2, t + 120)
+check("O: seen inside (攝影機4) after the opening, then a 攝影機3 read → no EXIT O (HINT)",
+      not kinds("EXIT") and "no EXIT O" in kinds("HINT")[-1][2])
+o_setup(); dl.on_presence('yolo', t + 115, "X"); read(2, t + 120)
+check("O: 攝影機1 still tracks them after the opening → no EXIT O", not kinds("EXIT"))
+o_setup(); read(2, t + 107.5)
+check("O: frame from before the monitor said 'shut' (reader lag) → no EXIT O, HINT says why",
+      not kinds("EXIT") and "frame from before the door counted as shut" in kinds("HINT")[-1][2])
+o_setup(); read(2, t + 109, yaw=60)
+check("O: side-on 攝影機3 read → ignored, no EXIT O", not kinds("EXIT") and not kinds("HINT"))
+o_setup(); dl.on_door(True, t + 150); read(2, t + 151)
+check("O: 攝影機3 read while the door is open → nothing (the leaf is turned)", not kinds("EXIT") and not kinds("HINT"))
+o_setup(); read(1, t + 104.5, near=True)                # a 攝影機2 read during the opening is not inside proof
+read(2, t + 110)
+check("O: a 攝影機2 read DURING the opening does not count as 'seen inside' → EXIT O",
+      len(kinds("EXIT")) == 1 and "rule O" in kinds("EXIT")[0][2], str(kinds("EXIT")))
+_o = acfg.SHADOW_EXIT_CAM3_READ
+acfg.SHADOW_EXIT_CAM3_READ = False
+try:
+    o_setup(); read(2, t + 109)
+    check("O, flag off → HINT 'would EXIT O', X stays inside",
+          not kinds("EXIT") and "would EXIT O (SHADOW_EXIT_CAM3_READ off)" in kinds("HINT")[-1][2]
+          and dl.snapshot()['inside'] == ["X"])
+finally:
+    acfg.SHADOW_EXIT_CAM3_READ = _o
 # ── the Std001 flapping case ──
 fresh(); t3 = at(18, 0)
 for k in range(120):                       # 10 min: 攝影機2 far reads every 5 s, others open the door now and then
@@ -337,7 +379,7 @@ dl.notify_fn = lambda text, photo: NOTES.append((text, photo))
 dl.guest_store = STORE.append
 
 
-def g_track(tid, t0, ident=None, face=None, max_sim=0.2, n=3, fw=90, direction='in', span=(1, 6), live=False):
+def g_track(tid, t0, ident=None, face=None, max_sim=0.2, n=3, fw=90, direction='in', span=(1, 6), live=False, cam=3):
     guest = None if face is None else {'n': n, 'emb': face, 'max_sim': max_sim, 'closest': 'std2', 'fw': fw,
                                        'photo': b'jpg%d' % tid}
     s = {'tid': tid, 'first_ts': t0 + span[0], 'last_ts': t0 + span[1], 'obs': 5, 'first_area': .05,
@@ -345,7 +387,7 @@ def g_track(tid, t0, ident=None, face=None, max_sim=0.2, n=3, fw=90, direction='
          'ident': ident, 'near': False, 'direction': direction, 'guest': guest}
     if live:
         return s
-    dl.on_track_end(3, s)
+    dl.on_track_end(cam, s)
 
 
 def opening(t0, tracks, out_frames=None):
@@ -547,9 +589,58 @@ check("a member who was seen inside 10 min ago but left since (shadow EXIT) does
 guests_fresh(); opening(at(14, 0), [dict(tid=61, ident="std002"), dict(tid=62, face=FACE_A, fw=60)])
 opening(at(14, 30), [dict(tid=67, face=other_read(FACE_A), fw=150)])
 check("'again while inside' with a clearer face → no second photo file", len(PHOTOS) == 1, str(PHOTOS))
+acfg.SHADOW_GUEST_LATE_STRANGER = False
 guests_fresh(); dl.on_stranger_seen(1, at(11, 0), FACE_B)
-check("a stranger face inside with no guest recorded → one GUESTHINT (classroom door / missed entry)",
-      len(kinds("GUESTHINT")) == 1 and "no guest recorded" in kinds("GUESTHINT")[0][2])
+acfg.SHADOW_GUEST_LATE_STRANGER = True
+check("LATE_STRANGER off: a stranger face inside with no guest recorded → one GUESTHINT only",
+      len(kinds("GUESTHINT")) == 1 and "no guest recorded" in kinds("GUESTHINT")[0][2] and not NOTES)
+guests_fresh(); dl.on_stranger_seen(1, at(11, 0), FACE_B, b'jpgL', 120)
+late = [s[2] for s in kinds("GUEST")]
+check("late stranger (11-13): clear stranger face inside, no guest, no member inside → 陌生人 row + Telegram + photo",
+      len(late) == 1 and late[0].startswith("seen inside, no member inside (entry not seen): person-1 → 陌生人")
+      and late[0].endswith("notify yes (陌生人)") and NOTES == [("⚠️ 發現陌生人在實驗室內！\n🕐 11:00:00\n"
+                                                              "室內沒有成員（未看到進門）", f"guest/{stamp(at(11, 0))}_person-1.jpg")]
+      and len(dl.guests_today()) == 1 and dl.guests_today()[0]['inside'] and not kinds("GUESTHINT"),
+      str(late) + str(NOTES))
+dl.on_stranger_seen(1, at(11, 1), other_read(FACE_B))
+check("… the same face a minute later only keeps that row in (no second row, no second Telegram)",
+      len(kinds("GUEST")) == 1 and len(NOTES) == 1 and len(dl.guests_today()) == 1, str(SINK[-2:]))
+guests_fresh(); dl.live_inside_fn = lambda: ["std002"]
+dl.on_stranger_seen(1, at(11, 0), FACE_B)
+dl.live_inside_fn = None
+check("late stranger: a member is inside → GUESTHINT only, no row, no Telegram (the 4 hints of 10-30..11-13)",
+      len(kinds("GUESTHINT")) == 1 and not kinds("GUEST") and not NOTES and not dl.guests_today(), str(SINK))
+guests_fresh(); dl.on_door(True, at(11, 0))
+dl.on_stranger_seen(1, at(11, 0, 3), FACE_B)
+check("late stranger: never while a door opening is still to be summarized (it decides about who came in)",
+      not kinds("GUEST") and not NOTES, str(SINK))
+
+# 攝影機 2 after the shut (11-13: 攝影機 4 had only small / side-on faces, 攝影機 2 a clear 205 px one)
+guests_fresh()
+g = opening(at(15, 29), [dict(tid=201), dict(tid=202, face=FACE_B, cam=1, direction='out', span=(3, 12))])
+check("攝影機4 no clear face + 攝影機2 clear stranger face after the shut, nobody else → 陌生人 + Telegram",
+      len(g) == 1 and g[0].startswith("no member came in with them or was inside: 1 person (1 stranger track at "
+                                      "攝影機2 after the shut, at most 1 at once) — person-1 new → 陌生人")
+      and g[0].endswith("notify yes (陌生人)") and len(NOTES) == 1, str(g) + str(NOTES))
+guests_fresh()
+g = opening(at(15, 29), [dict(tid=203, face=FACE_A), dict(tid=204, face=FACE_B, cam=1, span=(3, 12))])
+check("攝影機4 has a clear stranger face → 攝影機2 is not added (one person, not split in two)",
+      len(g) == 1 and "1 person (1 stranger track, at most 1 at once)" in g[0] and len(dl.guests_today()) == 1, str(g))
+guests_fresh()
+g = opening(at(15, 29), [dict(tid=205, face=FACE_B, cam=1, span=(-30, 12))])
+check("攝影機2 track that started before the opening (already inside) → not counted", not g, str(g))
+guests_fresh()
+g = opening(at(15, 29), [dict(tid=206, face=FACE_B, cam=1, span=(1, 4))])
+check("攝影機2 track gone before the shut (door open: may be outside) → not counted", not g, str(g))
+guests_fresh()
+g = opening(at(18, 0), [dict(tid=207, ident="std002"), dict(tid=208, face=FACE_B, cam=1, span=(3, 12))])
+check("a member came in + 攝影機2 stranger face → 訪客 '與 std002', Telegram after 17:00",
+      len(g) == 1 and g[0].startswith("came in with std002") and "→ 訪客 (guest)" in g[0]
+      and NOTES and NOTES[0][0].endswith("👥 與 std002"), str(g) + str(NOTES))
+acfg.SHADOW_GUEST_CAM2_AFTER_SHUT = False
+guests_fresh(); g = opening(at(15, 29), [dict(tid=209, face=FACE_B, cam=1, span=(3, 12))])
+acfg.SHADOW_GUEST_CAM2_AFTER_SHUT = True
+check("SHADOW_GUEST_CAM2_AFTER_SHUT = False → old behaviour, no GUEST line", not g, str(g))
 guests_fresh(); opening(at(22, 0), [dict(tid=65, ident="std002"), dict(tid=66, face=FACE_A)])
 dl.tick(datetime(2026, 10, 31, 3, 0, 5).timestamp())
 out = [s[2] for s in kinds("GUESTOUT")]
@@ -598,6 +689,13 @@ check("restart: today's guests come back from the stored file, the face still ma
 check("restart next day: yesterday's closed rows are not loaded",
       dl.load_guests(dict(saved, visits=[dict(saved['visits'][0], out_ts=at(15, 0))]),
                      now=datetime(2026, 10, 31, 9, 0).timestamp()) == 0)
+open_v = dict(saved['visits'][0], out_ts=0.0, last_seen=at(23, 50))
+check("restart next day after a long stop: yesterday's still-open row is not loaded (11-11 bug)",
+      dl.load_guests(dict(saved, visits=[open_v]), now=datetime(2026, 10, 31, 19, 54).timestamp()) == 0)
+fresh()
+check("restart just after midnight: yesterday's open row seen 20 min ago comes back",
+      dl.load_guests(dict(saved, visits=[open_v]), now=datetime(2026, 10, 31, 0, 10).timestamp()) == 1)
+fresh()
 
 acfg.SHADOW_GUEST_LOG = False
 guests_fresh(); g = opening(at(11, 0), [dict(tid=93, face=FACE_C)])
@@ -840,7 +938,8 @@ try:
                                      'reason': None if accepted else 'far', 'emb': e}
     SEEN = []
     _on_stranger = dl.on_stranger_seen
-    dl.on_stranger_seen = lambda cam, ts, emb: SEEN.append((cam, ts))
+    PHOTO_FW = []
+    dl.on_stranger_seen = lambda cam, ts, emb, photo=None, fw=0.0: SEEN.append((cam, ts)) or PHOTO_FW.append((photo, fw))
     rd.trackers[3] = dv.Tracker()
     fresh(); rd.read = emb_read(0.20, 90); rd.process(3, 3000.0, img0, [B1])
     t4 = next(iter(rd.trackers[3].tracks.values()))
@@ -859,6 +958,8 @@ try:
           t4['ident'] == 'std2' and t4['g_n'] == 1 and abs(t4['g_max_sim'] - 0.62) < 1e-6)
     check("reader: only the clear stranger face (3000 s) is reported as 'stranger seen inside'",
           SEEN == [(3, 3000.0)], str(SEEN))
+    check("reader: the report carries the track's photo and face width (late 陌生人 Telegram, 11-13)",
+          PHOTO_FW and PHOTO_FW[0][0][:2] == b'\xff\xd8' and PHOTO_FW[0][1] == 90, str(PHOTO_FW[:1])[:80])
     rd.trackers[1] = dv.Tracker()
     fresh(); rd.read = emb_read(0.20, 90); rd.process(1, 3000.0, img0, [B1])
     t2g = next(iter(rd.trackers[1].tracks.values()))
@@ -924,7 +1025,8 @@ try:
           str(kinds("COUNT")))
     dv.capture.surv_online[1] = True
     fresh(); rd.process(3, 3100.0, img0, [B1, B2]); rd.still(3, 3103.0); rd.expire(3104.0)
-    check("攝影機4 is not a counting camera (SHADOW_COUNT_CAMS) → no COUNT line", not kinds("COUNT"))
+    check("攝影機4 is not a counting camera (SHADOW_COUNT_CAMS) → no COUNT line for it",
+          not [c for c in kinds("COUNT") if c[1] == "攝影機4"], str(kinds("COUNT")))
     fresh(); dl.on_count(1, 3200.0, 2, 1, "t1 ? left"); dl.tick(3200.0)
     st = [x for x in SINK if x[0] == "STATE"]
     check("STATE heartbeat shows people in view", st and "in view: 攝影機2 2" in st[-1][2], str(st))
