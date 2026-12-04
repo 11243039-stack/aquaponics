@@ -1,6 +1,6 @@
 """Tests for the 攝影機 2/3/4 wide face crop (SURV_WIDE_FACE_CROP, 2026-11-10, log-only).
 No cameras, no Telegram, no log files: the face model is a fake unless --model is given.
-  A. the flag is off by default
+  A. the flag is on (enforced 2026-12-04)
   B. recognize_face(quiet=True) returns the same result as a normal read and writes no log line
   C. _wide_face_crop = door_vision.wide_crop of the YOLO box
   D. _crop_compare: CROP line, per-camera tallies, the summary, and it never raises
@@ -53,7 +53,7 @@ def check(name, cond, extra=""):
 
 # ═══ A ═══════════════════════════════════════════════════════════════════════════
 print("== A. flag ==")
-check("SURV_WIDE_FACE_CROP is off (log-only)", dcfg.SURV_WIDE_FACE_CROP is False)
+check("SURV_WIDE_FACE_CROP is on (enforced 2026-12-04)", dcfg.SURV_WIDE_FACE_CROP is True)
 check("summary interval set", dcfg.CROP_COMPARE_SUMMARY_SEC > 0)
 
 # ═══ B. recognize_face quiet ═════════════════════════════════════════════════════
@@ -185,7 +185,7 @@ if det:
     check("_cut(…, wide=False) = _crop_face_from_box, _cut(…, wide=True) = _wide_face_crop",
           np.array_equal(det._cut(fr, bx, False)[0], det._crop_face_from_box(fr, bx)[0])
           and np.array_equal(det._cut(fr, bx, True)[0], det._wide_face_crop(fr, bx)[0]))
-    i_live = src.index("result = recognize_face(face_img, _rules(), cam_id=cam_id)")
+    i_live = src.index("result = recognize_face(face_img, _rules(), cam_id=cam_id")   # 2026-12-03: + emb_out (FACE_POOL)
     after = src[i_live:i_live + 600]
     check("comparison right after the live read, only with the flag off",
           after.count("if not cfg.SURV_WIDE_FACE_CROP:") == 1

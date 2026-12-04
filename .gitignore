@@ -36,3 +36,5 @@ tank_ranges.json
 tank_ranges.json.tmp
 access_tests.json
 access_tests.json.tmp
+detection/room_state.json
+detection/room_state.json.tmp

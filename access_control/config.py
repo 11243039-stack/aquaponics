@@ -66,8 +66,11 @@ LIVE_EXIT_NEEDS_DOOR  = True   # G1: an EXIT (door / exit-zone / absence paths, 
                                #     LIVE_GATE_NO_DOOR_STALE_SEC unseen (silent EXIT, like the desk timeout).
                                #     ENFORCED 2026-11-13 (user "เปิด ⭐ ออก"): log-only 11-08..11-12 had 3 "would hold",
                                #     2 ended "seen again" (fake EXITs avoided), 0 real exits held. False = log-only again.
-LIVE_ENTER_NEEDS_DOOR = False  # G2: an ENTER resting on 攝影機 3 alone (cam2 solo, cam1+cam2 cross) only with a door
+LIVE_ENTER_NEEDS_DOOR = True   # G2: an ENTER resting on 攝影機 3 alone (cam2 solo, cam1+cam2 cross) only with a door
                                #     opening at / after that read; cam1 solo (攝影機 2) and yolo solo are inside cameras
+                               #     ENFORCED 2026-12-04 (user OK): log-only 11-27..12-04 had 73 cam2 solo ENTERs,
+                               #     71 "would hold", 68 of them ended as fake ENTER/EXIT pairs (corridor passers-by);
+                               #     real entrants delayed 3–52 s. False = log-only again.
 LIVE_GATE_TOL_SEC     = 5      # slack between sighting times (stamped after face-rec) and door samples
 LIVE_GATE_NO_DOOR_STALE_SEC = 3600  # G1: no door opening → "left" only after N s with no camera seeing them
 LIVE_GATE_FOLLOW_SEC  = 60     # G2: an ENTER hold ends ("no ENTER") once 攝影機 3 has not seen them for N s
@@ -78,6 +81,38 @@ LIVE_GATE_FOLLOW_SEC  = 60     # G2: an ENTER hold ends ("no ENTER") once 攝影
 # no inside sighting after it shut) and is followed for LIVE_GATE_FOLLOW_SEC → one "… then: …" line (seen inside →
 # the ENTER was right / no inside sighting → walked out / EXIT by the old rule). False = no lines.
 LIVE_ENTER_LEAVING_LOG = True
+
+# ── Live rules after the 12-04 review (user OK "2-7 ทำได้เลย"; each its own flag, False = old behaviour) ──
+# Scored on the right-camera days (11-14..11-18, 11-27..12-02, 12-03 11:37..12-04) against face reads with the door shut
+# (inside) and frontal 攝影機 3 reads (outside); script scratchpad merge/analyze.py.
+# (6) cam2 solo = an ENTER from 攝影機 3 (looks at the corridor) alone: 73 times, 70 never seen inside within 15 min and
+#     no door opening (corridor passers-by), 0 real entries. False = rule off (G2 already held most of them).
+LIVE_CAM2_SOLO_ENTER = False
+# (5) the old absence path (unseen 30 s by every camera → EXIT PENDING → 15 s → EXIT): 7 EXITs, 0 clearly right
+#     (1 never left, 6 seen inside again after a door opening). False = off; people who leave without a door-path read
+#     are closed by the 300-s stale cleanup (door opening needed, G1).
+LIVE_ABSENCE_EXIT = False
+# (7) the 60-min timers (stale cleanup without a door opening, desk timeout) need a door opening since the last inside
+#     sighting: 7 EXIT T in the shadow were people still sitting inside, all with no door opening at all. True = nobody
+#     leaves without a door opening (the classroom door / a missed opening: until the next opening); the door monitor
+#     not ready = "not checked" = the old 60-min rule. False = the 60-min timers as before.
+LIVE_TIMEOUT_NEEDS_DOOR = True
+# (4) app.py restart: the sessions still open (room_occupants_log) stay inside when app.py was down at most
+#     LIVE_RESTORE_MAX_DOWN_SEC (detection/room_state.json, written every 15 s) — no EXIT/ENTER, no Telegram. Until the
+#     door monitor has learned its views (≤ LIVE_RESTORE_GATE_WAIT_SEC) nobody restored is EXITed; after that G1 measures
+#     from the restart. 19 restarts on those days closed 18 sessions of people still inside. False / down longer = the
+#     old "startup: closing session" EXITs. Also restores the door shadow (RESTORE lines).
+LIVE_RESTORE_AFTER_RESTART = True
+LIVE_RESTORE_MAX_DOWN_SEC  = 600
+LIVE_RESTORE_GATE_WAIT_SEC = 120
+# (2) an ENTER with no door opening in the last LIVE_SILENT_REENTER_DOOR_SEC = someone already inside whom the system had
+#     lost (restart, a wrong EXIT, seen late): 32 of the live ENTERs, each sent a「進入」. True = inside again with a DB
+#     row but no Telegram (a "🚪 ENTER | name | silent: …" line); door monitor not ready = a normal ENTER.
+LIVE_SILENT_REENTER = True
+LIVE_SILENT_REENTER_DOOR_SEC = 120
+# (3) the door shadow's ENTER A (攝影機 3 then 攝影機 4) / B (攝影機 4 frontal at a door opening) also ENTER the live
+#     system (normal Telegram): 61 shadow ENTERs, 43 real entries, 2 with no door and never seen inside.
+LIVE_SHADOW_ENTER = True
 
 # ── Names (2026-11-06, user OK) ──
 # detector.py / notifications.py imported access_rules_cache by value (fc52ca9 module split), so they always saw []:
@@ -158,6 +193,9 @@ SHADOW_CAM3_OUT_POST_SEC   = 5      # … up to N s after it (an entrant passed 
 # True = EXIT O in the shadow (log-only like every shadow decision); False = the HINT says "would EXIT O".
 SHADOW_EXIT_CAM3_READ      = True
 SHADOW_TIMEOUT_MIN         = 60     # EXIT T: no read/presence anywhere for N minutes
+SHADOW_T_NEEDS_DOOR        = True   # (2026-12-04) EXIT T only with a door opening since that last sighting; without one a
+                                    # HINT line and they stay (EXIT N at night). 7 of 43 EXIT T had none and were still
+                                    # inside. False = the 60-min rule alone.
 # 重置 on the web also resets the shadow (2026-12-03). Before, /api/room/reset cleared only the live system: on the 12-03
 # /test runs the shadow kept the testers "inside", so the next ENTER of a scenario never came. True = door_logic.room_reset:
 # everyone inside / pending → outside, one RESET line each (not an EXIT, no notify). False = the shadow ignores 重置.

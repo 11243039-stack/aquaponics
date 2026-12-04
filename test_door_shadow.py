@@ -32,6 +32,7 @@ _tl._logger.addHandler(logging.NullHandler())
 
 from access_control import door_logic as dl  # noqa: E402
 from access_control import config as acfg  # noqa: E402
+acfg.SHADOW_T_NEEDS_DOOR = False   # the 60-min rule alone here; with a door opening: test_live_rules.py
 
 for h in list(dl._logger.handlers):      # never write test lines into detection/door_shadow_log.txt
     dl._logger.removeHandler(h)

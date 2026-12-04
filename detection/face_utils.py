@@ -185,7 +185,7 @@ def _named_result(best_folder, confidence, access_rules, cam_id, quiet=False):
     return {"name": display_name, "face_folder": best_folder, "status": status, "confidence": confidence}
 
 
-def recognize_face(img_array, access_rules=None, cam_id=None, quiet=False):
+def recognize_face(img_array, access_rules=None, cam_id=None, quiet=False, emb_out=None):
     """
     Identify the person in img_array (BGR numpy array) using ArcFace embeddings.
     Uses per-camera profile (CAM_PROFILE) if cam_id is provided.
@@ -193,6 +193,8 @@ def recognize_face(img_array, access_rules=None, cam_id=None, quiet=False):
       status: 'authorized' | 'unauthorized' | 'unknown'
     quiet=True writes no tuning / debug lines (detector's 🧪 CROP comparison runs a second read per attempt);
     the result is the same.
+    emb_out (2026-12-03, 🧪 FACE_POOL): a dict the caller passes in; once a face passed the quality and size gates
+    it is filled with emb (normalised), fw, fh, det, yaw, pitch. The result is never changed by it.
     """
     def _log(fn, *a, **k):
         if not quiet:
@@ -268,6 +270,11 @@ def recognize_face(img_array, access_rules=None, cam_id=None, quiet=False):
 
         emb = face.embedding.copy().astype(np.float32)
         emb /= np.linalg.norm(emb)
+        if emb_out is not None:
+            pose = getattr(face, "pose", None)
+            emb_out.update(emb=emb.copy(), fw=float(fw), fh=float(fh), det=float(face.det_score),
+                           pitch=float(pose[0]) if pose is not None else None,
+                           yaw=float(pose[1]) if pose is not None else None)
 
         best_folder   = None
         second_folder = None
@@ -348,6 +355,45 @@ def recognize_face(img_array, access_rules=None, cam_id=None, quiet=False):
         print(f"❌ FACE{tag}: ERROR after {duration:.3f}s — {e}")
         log_error(f"face:{cam_id}", f"❌ FACE{tag} | {type(e).__name__}: {e}")
         return _unknown()
+
+
+def judge_embedding(emb, cam_id, fw, fh):
+    """🧪 FACE_POOL: the acceptance rule of recognize_face (threshold + small-face penalty of cam_id's CAM_PROFILE,
+    margin check) applied to an embedding that is already there — e.g. the mean of several reads of one track.
+    No log lines, no access rules. → (face folder or None, confidence 1 − distance, why). Kept in step with
+    recognize_face by test_face_pool.py (one read: same decision)."""
+    profile = CAM_PROFILE.get(cam_id, {})
+    sim_thresh = profile.get("sim_thresh", SIMILARITY_THRESHOLD)
+    coeff = profile.get("size_penalty_coeff", 0.08)
+    penalty = 0.0
+    if fw < SOFT_SIZE_THRESHOLD or fh < SOFT_SIZE_THRESHOLD:
+        penalty = (1.0 - min(fw, fh) / SOFT_SIZE_THRESHOLD) * coeff
+    thresh = sim_thresh + penalty
+    with _db_lock:
+        db = {k: list(v) for k, v in _db.items()}
+    best_f = second_f = None
+    best_d = second_d = float("inf")
+    person = {}
+    for folder, embs in db.items():
+        for e in embs:
+            d = 1.0 - float(np.dot(emb, e))
+            if d < person.get(folder, float("inf")):
+                person[folder] = d
+            if d < best_d:
+                second_d, second_f, best_d, best_f = best_d, best_f, d, folder
+            elif d < second_d:
+                second_d, second_f = d, folder
+    conf = round(1.0 - best_d, 2) if best_f is not None else 0.0
+    if best_f is None or best_d > thresh:
+        return None, conf, f"far {best_d:.3f} > {thresh:.3f}"
+    ranked = sorted(person.items(), key=lambda kv: kv[1])
+    if MARGIN_PER_PERSON_ENFORCE:
+        if best_d >= HIGH_CONF_THRESHOLD and len(ranked) > 1 and ranked[1][1] - ranked[0][1] < MIN_INTERCLASS_MARGIN:
+            return None, conf, f"ambiguous with {ranked[1][0]}"
+    elif not (best_d < HIGH_CONF_THRESHOLD or best_f == second_f):
+        if second_d < float("inf") and second_d - best_d < MIN_INTERCLASS_MARGIN:
+            return None, conf, f"ambiguous with {second_f}"
+    return best_f, conf, f"d {best_d:.3f} ≤ {thresh:.3f}"
 
 
 def clear_face_cache():

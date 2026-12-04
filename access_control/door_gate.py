@@ -167,6 +167,45 @@ def leaving_check(now, last_inside, ref):
         return True, "no door opening around the ENTER", None
 
 
+def recent_opening(now, window):
+    """(2026-12-04, LIVE_SILENT_REENTER) Was the door open at some moment in the last `window` s?
+    True = yes (someone may just have come in); False = no (whoever is seen now was already inside);
+    None = not checked (monitor not healthy for that whole time). → (verdict, text)."""
+    lo = now - window
+    with _lock:
+        since, why = _watching_since(now)
+        if since is None:
+            return None, f"door monitor not ready ({why})"
+        if since > lo:
+            return None, f"door monitor watching only since {_fmt(since)}"
+        for n, o, c in reversed(_openings):
+            if c is not None and c < lo:
+                break
+            return True, f"door #{n} {_span(o, c)}"
+        return False, f"no door opening in the last {window:.0f}s"
+
+
+def settle_restored(state, now):
+    """(2026-12-04, LIVE_RESTORE_AFTER_RESTART) A person kept inside across an app.py restart has 'restored_at'. G1
+    measures from the moment the door monitor became healthy after the restart (openings before it are unknown):
+    'gate_in_from' = then. → False while the monitor is not ready yet and the restart is < LIVE_RESTORE_GATE_WAIT_SEC
+    ago (hold any EXIT), True otherwise (after the wait without a monitor: from the restart = old rule)."""
+    r = state.get('restored_at')
+    if not r:
+        return True
+    with _lock:
+        since, _ = _watching_since(now)
+    if since is not None:
+        state['gate_in_from'] = max(r, since + cfg.LIVE_GATE_TOL_SEC + 1.0)
+        state.pop('restored_at', None)
+        return True
+    if now - r < cfg.LIVE_RESTORE_GATE_WAIT_SEC:
+        return False
+    state['gate_in_from'] = r
+    state.pop('restored_at', None)
+    return True
+
+
 def status(now):
     """For logs / tests: health and the last opening."""
     with _lock:

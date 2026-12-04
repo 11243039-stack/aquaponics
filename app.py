@@ -24,6 +24,7 @@ from detection.face_utils import (
 from detection.log_utils import elog, log_error
 import tank_ranges
 import access_test
+import camera_map
 from db import config as dbconfig
 from db import repos, schema
 from db.connection import get_db_connection, get_tank_db_connection
@@ -1152,6 +1153,82 @@ def video_feed_surv(cam_id):
 @login_required
 def cameras_status():
     return jsonify({str(i): capture.surv_online.get(i, False) for i in dcfg.SURV_IDS})
+
+
+# ── 攝影機設定 (2026-12-04): which physical camera sits at which position (camera_map.py has the details).
+#    Settings stay with the position; a save takes effect after app.py is restarted with the door shut. ──
+def _cam_online():
+    return {'yolo': bool(capture.yolo_online), **{f'cam{i}': bool(capture.surv_online.get(i)) for i in dcfg.SURV_IDS}}
+
+
+def _cam_devices():
+    from detection import camera_utils as cu
+    return cu.get_cameras_with_device_path()
+
+
+@app.route('/cameras')
+@login_required
+def cameras_page():
+    return send_file('cameras.html')
+
+
+@app.route('/api/cameras/map')
+@login_required
+def cameras_map_get():
+    if not getattr(dcfg, 'CAMERA_WEB_REMAP', False):
+        return jsonify({'error': '攝影機設定頁已關閉（CAMERA_WEB_REMAP = False）'}), 404
+    from detection import camera_utils as cu
+    try:
+        snap = camera_map.snapshot(_cam_devices(), cu.get_msmf_devices(), dict(capture.ROLE_PATHS), _cam_online())
+    except Exception as e:
+        log_error("camera_map", f"⚠️ CAMERA MAP | listing cameras failed: {type(e).__name__}: {e}")
+        return jsonify({'error': '讀取攝影機清單失敗'}), 500
+    return jsonify(snap)
+
+
+@app.route('/api/cameras/preview/<role>')
+@login_required
+def cameras_preview(role):
+    """The latest frame of a position (what its camera sees now), raw — no boxes."""
+    if not getattr(dcfg, 'CAMERA_WEB_REMAP', False) or role not in camera_map.ROLES:
+        return jsonify({'error': 'not found'}), 404
+    if role == 'yolo':
+        with capture.yolo_lock:
+            data = capture.yolo_frame if capture.yolo_online else None
+    else:
+        cam = camera_map.LOGICAL[role]
+        if cam not in capture.surv_locks:
+            return jsonify({'error': 'not found'}), 404
+        with capture.surv_locks[cam]:
+            data = capture.surv_frames.get(cam) if capture.surv_online.get(cam) else None
+    if not data:
+        return jsonify({'error': 'no frame'}), 404
+    return Response(data, mimetype='image/jpeg', headers={'Cache-Control': 'no-store'})
+
+
+@app.route('/api/cameras/map', methods=['POST'])
+@login_required
+def cameras_map_save():
+    if not getattr(dcfg, 'CAMERA_WEB_REMAP', False):
+        return jsonify({'error': '攝影機設定頁已關閉（CAMERA_WEB_REMAP = False）'}), 404
+    body = request.get_json(silent=True)
+    if not isinstance(body, dict) or body.get('confirm') is not True:
+        return jsonify({'error': '請先確認變更'}), 400
+    who = session.get('username') or f"user #{session['user_id']}"
+    try:
+        changes, backup = camera_map.save(body.get('mapping'), body.get('version'), who, _cam_devices(),
+                                          before_write=capture.freeze_calibration)
+    except ValueError as e:
+        return jsonify({'error': str(e)}), 400
+    except LookupError as e:
+        return jsonify({'error': str(e)}), 409
+    except OSError as e:
+        log_error("camera_map_write", f"⚠️ CAMERA MAP | could not write the calibration file: {e}")
+        return jsonify({'error': '無法寫入設定檔（舊設定已還原）'}), 500
+    if changes:
+        elog(f"📷 CAMERA MAP | {camera_map.describe(changes)} | saved on the web by {who}"
+             f"{' (backup ' + os.path.basename(backup) + ')' if backup else ''} — used after app.py restart (door shut)")
+    return jsonify({'saved': bool(changes), 'changes': len(changes), 'pending': dict(camera_map._pending) or None})
 
 
 # ⚙ 魚缸 standard ranges, one copy for every browser (2026-11-17; tank_ranges.py has the details)

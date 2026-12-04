@@ -64,6 +64,7 @@ from access_control import rules
 from . import capture
 from . import config as cfg
 from . import events
+from . import face_pool
 from . import face_utils as fu
 from . import hires
 from . import runtime
@@ -411,6 +412,28 @@ def _note_guest_face(cam, ts, t, r, img, photo_box=None):
         dl.on_stranger_seen(cam, ts, r['emb'], t['g_photo'], t['g_fw'])
 
 
+def judge(E, labels, emb, cam):
+    """The shadow's acceptance rule (face_utils.recognize_face's threshold of cam's CAM_PROFILE + the margin check,
+    no small-face penalty) for one normalised embedding → dict best / best_d / second / second_d / accepted /
+    reason. Used by _Reader.read and by 🧪 FACE_POOL for the mean of a track's reads (2026-12-03)."""
+    prof = fu.CAM_PROFILE.get(cam, {})
+    d = 1.0 - E @ emb
+    order = np.argsort(d)
+    r = {'best': labels[order[0]], 'best_d': float(d[order[0]]), 'second': None, 'second_d': None,
+         'accepted': False, 'reason': None}
+    if len(order) > 1:
+        r['second'], r['second_d'] = labels[order[1]], float(d[order[1]])
+    if r['best_d'] > prof.get('sim_thresh', fu.SIMILARITY_THRESHOLD):
+        r['reason'] = 'far'
+    elif r['best_d'] < fu.HIGH_CONF_THRESHOLD or r['best'] == r['second'] or r['second_d'] is None:
+        r['accepted'] = True
+    elif r['second_d'] - r['best_d'] < fu.MIN_INTERCLASS_MARGIN:
+        r['reason'] = 'ambig'
+    else:
+        r['accepted'] = True
+    return r
+
+
 class _Reader:
     def __init__(self):
         self.app = None
@@ -503,20 +526,22 @@ class _Reader:
         emb = f.embedding.astype(np.float32)
         emb /= np.linalg.norm(emb)
         r['emb'] = emb
-        d = 1.0 - E @ emb
-        order = np.argsort(d)
-        r['best'], r['best_d'] = self.labels[order[0]], float(d[order[0]])
-        if len(order) > 1:
-            r['second'], r['second_d'] = self.labels[order[1]], float(d[order[1]])
-        if r['best_d'] > prof.get('sim_thresh', fu.SIMILARITY_THRESHOLD):
-            r['reason'] = 'far'
-        elif r['best_d'] < fu.HIGH_CONF_THRESHOLD or r['best'] == r['second'] or r['second_d'] is None:
-            r['accepted'] = True
-        elif r['second_d'] - r['best_d'] < fu.MIN_INTERCLASS_MARGIN:
-            r['reason'] = 'ambig'
-        else:
-            r['accepted'] = True
+        r.update(judge(E, self.labels, emb, cam))
         return r
+
+    def _pool(self, cam, ts, t, r):
+        """🧪 FACE_POOL: this read into the track's pool; the pooled answer goes to the logs only."""
+        if face_pool.mode() == "off":
+            return
+        E, labels = self.E, self.labels
+
+        def _judge(mean, fw, fh):
+            if E is None:
+                return None, 0.0, "nodb"
+            j = judge(E, labels, mean, cam)
+            return (j['best'] if j['accepted'] else None), round(1 - j['best_d'], 2),                 (f"d {j['best_d']:.3f}" if j['accepted'] else f"{j['reason']} {j['best']} d {j['best_d']:.3f}")
+
+        face_pool.add('shadow', cam, t['tid'], r, r['best'] if r['accepted'] else None, ts, _judge)
 
     def process(self, cam, ts, img, boxes, hi=None):
         H, W = img.shape[:2]
@@ -564,6 +589,8 @@ class _Reader:
             t['read_area'] = t['last_area']
             read_now.add(t['tid'])
             r = self.read(cam, img, t['box']) if hi is None else self._read_one(cam, img, t['box'], hi)
+            if r['face']:
+                self._pool(cam, ts, t, r)        # 🧪 FACE_POOL (log-only)
             box_h = (t['box'][3] - t['box'][1]) / H
             # face size, not box height: a box ≥ 80 % tall is 32 % of all 攝影機 2 boxes (people across the
             # room, cut by the frame bottom) → box height says nothing about being at the door (2026-10-30);
@@ -924,6 +951,14 @@ def start():
                             f"count {[WEB[c] for c in cfg.SHADOW_COUNT_CAMS]}, 攝影機5 "
                             f"{'read' if cfg.SHADOW_CAM5_READ else 'off'}"
                             f"{' + inside evidence' if dl.cfg.SHADOW_CAM5_INSIDE else ' (log-only)'}")
+        try:        # 2026-12-04: ENTER A / B also ENTER the live system (LIVE_SHADOW_ENTER); restart restore
+            from access_control import state as live_state, state_machine as live_sm
+            dl.enter_fn = live_sm.note_shadow_enter
+            if live_state.restored_folders:
+                dl.restore_inside(list(live_state.restored_folders))
+        except Exception as e:
+            log_error("door_shadow:live_hooks", f"⚠️ DOOR SHADOW | live hooks failed: {type(e).__name__}: {e}",
+                      interval=0)
         dprint("🧪 DOOR SHADOW: started (log-only) → detection/door_shadow_log.txt")
         return True
     except Exception as e:

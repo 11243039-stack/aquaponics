@@ -173,7 +173,8 @@ def _lines(path):
 
 # EXIT lines that are not a decision of the system (2026-12-03): 重置 on the web, and the sessions an app.py restart closes.
 # On 12-03 a 重置 pressed during trial 26 counted as that trial's EXIT.
-_NOT_DECISION = ("manual room reset", "startup:")
+_NOT_DECISION = ("manual room reset", "startup:", "silent:")   # silent: an ENTER with no Telegram (2026-12-04,
+                                                                # LIVE_SILENT_REENTER — someone already inside)
 
 
 def live_events(t0, t1, path=None):
@@ -195,7 +196,7 @@ def live_events(t0, t1, path=None):
                 continue
             ts = _ts(m.group(1))
             detail = m.group(4).strip()
-            if t0 <= ts <= t1 and not (m.group(2) == "EXIT" and detail.startswith(_NOT_DECISION)):
+            if t0 <= ts <= t1 and not detail.startswith(_NOT_DECISION):
                 out.append({"ts": ts, "time": _hms(ts), "type": m.group(2), "who": m.group(3).strip(),
                             "detail": detail})
     out.sort(key=lambda e: e["ts"])

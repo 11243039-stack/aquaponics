@@ -36,6 +36,9 @@ MOTION_FORCED_INTERVAL = 30     # force inference every 30s regardless of motion
 # Its people go to the live ENTER/EXIT rules / door shadow only through access_control/config.py CAM5_LIVE_SIGHTINGS /
 # SHADOW_CAM5_INSIDE (both log-only for now); a camera that is not calibrated / not plugged in stays offline.
 SURV_IDS = [1, 2, 3, 4]
+# 攝影機設定 page /cameras (2026-12-04, camera_map.py): a logged-in user picks which plugged-in camera sits at which
+# position; the file is written with backup + read-back, app.py uses it after a restart (door shut). False = page off.
+CAMERA_WEB_REMAP = True
 
 # ── Web view only (2026-11-02): person boxes on the 攝影機 2/3/4 streams, like 攝影機 1 ──
 # Drawn on a separate copy for /video_feed/<id>; detection, event captures and face enrollment keep the
@@ -85,7 +88,10 @@ MIN_FACE_CROP_WIDTH = {1: 80}  # cam1 (entrance): ignore faces smaller than 80px
 # (CROP lines in tuning_log.txt + a `🧪 CROP` summary per camera in detailed_log.txt every CROP_COMPARE_SUMMARY_SEC).
 # Before True: more 攝影機 3 reads = more `cam2 solo` ENTERs of corridor passers-by — check the 攝影機 3 numbers and
 # the door gate G2 (AGENTS.md §5) first.
-SURV_WIDE_FACE_CROP      = False
+SURV_WIDE_FACE_CROP      = True    # ENFORCED 2026-12-04 (user OK, G2 on the same day). Log-only 11-27..12-04: live
+                                   # identifications top-30% → wide: 攝影機2 42→92, 攝影機3 7→174, 攝影機4 41→139,
+                                   # 攝影機5 33→73; different person 2 of 3,641 reads (both: top-30% used a stale frame).
+                                   # False = old top-30% crop again (with the CROP comparison lines).
 CROP_COMPARE_SUMMARY_SEC = 3600
 
 # ── High-resolution capture (2026-12-03, user asked: 攝影機 2–5 Full HD, 攝影機 1 HD) ──
@@ -108,6 +114,20 @@ HIRES_VIEW    = {'yolo': (80, 60, 1115, 836),          # x, y, w, h inside HIRES
                  1: (240, 0, 1440, 1080), 2: (240, 0, 1440, 1080),   # A4tech: 4:3 centre, full height (×2.25)
                  3: (240, 0, 1440, 1080), 4: (240, 0, 1440, 1080)}
 HIRES_SUMMARY_SEC = 3600
+
+# ── 🧪 Several face reads of one track judged together (2026-12-03, user asked; detection/face_pool.py) ──
+# One blurry / small read alone often says "unknown", and one odd frame can name the wrong member. Each track keeps the
+# embeddings of its reads; their weighted mean (clear, large, frontal faces weigh more) is judged by the same rule as
+# one read. "log" = nothing changes, the logs compare one read vs pooled (tuning_log POOL / POOLEND lines, hourly
+# `🧪 POOL` summary in detailed_log.txt); "off" = no pooling. No "on" yet: the numbers come first.
+FACE_POOL              = "log"
+FACE_POOL_IDLE_SEC     = 20     # a track with no face read for N s is closed (its tally is counted)
+FACE_POOL_MAX          = 10     # the newest N embeddings of a track are averaged
+FACE_POOL_SPLIT_SIM    = 0.30   # cosine < N to the track's mean = far: one far read is set aside, two alike in a row
+                                # = another person → new pool, never averaged. Measured 2026-12-03 on 450 captures:
+                                # same person ≥ 0.36 in 99 % (one face < 50 px), different people ≤ 0.25 in 99 %
+FACE_POOL_FULL_FACE_PX = 60     # a face this wide (640×480 px) counts fully; smaller ones count less (min 0.2)
+FACE_POOL_SUMMARY_SEC  = 3600
 
 # ── Tuning log (ทดสอบ/ปรับมุมกล้อง — log-only ไม่มีผลกับการตรวจจับ) ───
 # เขียนรายละเอียดการตรวจจับทุกกล้องไป detection/tuning_log.txt

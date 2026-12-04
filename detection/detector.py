@@ -30,6 +30,8 @@ from .face_utils import recognize_face
 from .log_utils import dprint, dprint_on_change, elog, iprint, log_error
 from . import tuning_log as tl   # 🎛 log ปรับจูน (log-only — ปิดได้ด้วย cfg.TUNING_LOG)
 from . import hires              # HIRES_CAPTURE: high-res face crops (2026-12-03)
+from . import face_pool          # 🧪 FACE_POOL: several reads of one track judged together (log-only)
+from . import face_utils as fu
 
 # YOLO models
 model = None          # YOLO cam — uses track() (single thread, no lock needed)
@@ -200,6 +202,20 @@ def _live_face_crop(cam, lo_img, hi_img, box, wide):
             log_error(f"hires:crop{cam}", f"⚠️ HIRES | high-res crop failed cam {cam}: {type(ex).__name__}: {ex}")
     crop, ok = _cut(lo_img, box, wide)
     return crop, ok, 1.0
+
+
+def _pool_live(cam, tid, eo, result, now):
+    """🧪 FACE_POOL (log-only): one live face read of track tid into its pool. eo = recognize_face's emb_out (empty
+    when no face passed the gates → only counted). Nothing reads the pooled answer; it never raises."""
+    try:
+        if face_pool.mode() == "off":
+            return
+        ok = result.get("name") and result.get("status", "unknown") != "unknown"
+        single = (result.get("face_folder") or result.get("name")) if ok else None
+        jc = 0 if cam == 'yolo' else cam
+        face_pool.add('live', cam, tid, eo, single, now, lambda e, fw, fh: fu.judge_embedding(e, jc, fw, fh))
+    except Exception as e:
+        log_error("pool:live", f"⚠️ POOL | live cam {cam} failed (log-only): {type(e).__name__}: {e}")
 
 
 def _hires_compare(cam, tid, hi_img, box, wide, old_result, old_crop):
@@ -644,7 +660,9 @@ def face_recognition_loop():
                             f"{' HD' if crop_scale != 1.0 else ''}")
 
                     # Try recognize on the current crop
-                    result = recognize_face(face_img, _rules(), cam_id=0)
+                    eo = {}
+                    result = recognize_face(face_img, _rules(), cam_id=0, emb_out=eo)
+                    _pool_live('yolo', tid, eo, result, now)                           # 🧪 FACE_POOL (log-only)
                     _hires_compare('yolo', tid, hi, box, False, result, face_img)   # 🧪 HIRES_CAPTURE="log" only
                     name   = result.get("name")
                     status = result.get("status", "unknown")
@@ -1137,7 +1155,9 @@ def surv_detect_loop(cam_id):
                         f"source={'current(wide)' if cfg.SURV_WIDE_FACE_CROP else rec_source}"
                         f"{' HD' if crop_scale != 1.0 else ''}")
 
-                result = recognize_face(face_img, _rules(), cam_id=cam_id)
+                eo = {}
+                result = recognize_face(face_img, _rules(), cam_id=cam_id, emb_out=eo)
+                _pool_live(cam_id, tid, eo, result, now)                             # 🧪 FACE_POOL (log-only)
                 if not cfg.SURV_WIDE_FACE_CROP:
                     if crop_scale != 1.0 and hi is not None:   # HIRES on: wide crop of the current high-res frame
                         _crop_compare(cam_id, tid, hi, hires.HiBox(hires.to_hi(cam_id, box.xyxy[0])), result, face_img)

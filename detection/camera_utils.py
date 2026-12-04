@@ -227,7 +227,7 @@ def _path_key(path):
     return f"{parts[1]}#{inst[0]}&{inst[1]}&{inst[3]}"
 
 
-def get_calibrated_indices(auto_calibrate=True, backend='dshow'):
+def get_calibrated_indices(auto_calibrate=True, backend='dshow', calibration=None):
     """
     Get camera indices using calibration (device path matching).
 
@@ -248,9 +248,12 @@ def get_calibrated_indices(auto_calibrate=True, backend='dshow'):
     Returns: ({'yolo': idx?, 'cam1': idx?, 'cam2': idx?, 'cam3': idx?, 'cam4': idx?},
               devices)
     A role that is not in the calibration file (e.g. cam4 before it was calibrated) is simply absent.
+
+    calibration: {role: device path} to use instead of the file (2026-12-04: capture.freeze_calibration — after a
+                 save on the 攝影機設定 page this run keeps the mapping it started with until app.py is restarted).
     """
     devices = get_cameras_with_device_path()
-    calibration = load_calibration()
+    calibration = load_calibration() if calibration is None else dict(calibration)
     result = {}
 
     if calibration:

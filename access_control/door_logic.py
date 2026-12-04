@@ -124,6 +124,8 @@ live_tracks_fn = None   # fn(cam) → summaries of that camera's tracks still al
 live_inside_fn = None   # fn() → face folders the LIVE system has inside (person_state)
 guest_store = None      # fn(dict) → persist today's guests (door_vision: detection/guests_today.json)
 display_name_fn = None  # fn(face folder) → name for people (std2 → TT) in the guest Telegram / web list; None = folder
+enter_fn = None         # fn(face folder, rule, ts, detail) after an ENTER A / B (2026-12-04: the live system ENTERs too,
+                        # LIVE_SHADOW_ENTER); called under _lock → it must only queue
 
 
 def _fmt(ts):
@@ -215,6 +217,11 @@ def _enter(folder, p, rule, now, detail, src=None):
     notify = "no (silent fix)" if rule == "CORRECT" else "yes"
     log(kind, folder, f"rule {rule}: {detail} | notify {notify}", now)
     _note_decision(f"{kind} {folder} ({rule})", now)
+    if rule in ("A", "B") and enter_fn is not None:
+        try:
+            enter_fn(folder, rule, now, detail)
+        except Exception as e:
+            _log_error(f"enter_fn: {type(e).__name__}: {e}")
 
 
 def _exit(folder, p, rule, now, detail, notify):
@@ -571,11 +578,18 @@ def _tick(now):
                            "unknown": "not checked"}[out]
                     _exit(folder, p, "D", now, f"{head} · 攝影機3 check {tag}: {why}", "yes")
         # EXIT T
-        if p['inside'] and now - max(p['last_any'], p['entered_at']) >= cfg.SHADOW_TIMEOUT_MIN * 60:
-            phantom = p['rule'] == "CORRECT" and p['evidence'] == 0
-            _exit(folder, p, "T", now, f"no inside sighting since {_fmt(max(p['last_any'], p['entered_at']))}",
-                  "no (never seen again after the one read that put them inside — maybe a wrong match)"
-                  if phantom else "yes")
+        t_ref = max(p['last_any'], p['entered_at'])
+        if p['inside'] and now - t_ref >= cfg.SHADOW_TIMEOUT_MIN * 60:
+            if cfg.SHADOW_T_NEEDS_DOOR and not (_door['episode'] > 0 and _door['opened_at'] > t_ref):
+                if p.get('t_hold') != t_ref:       # one line per last sighting
+                    p['t_hold'] = t_ref
+                    log("HINT", folder, f"EXIT T held: {cfg.SHADOW_TIMEOUT_MIN} min unseen but no door opening since "
+                                        f"{_fmt(t_ref)} → stays inside (SHADOW_T_NEEDS_DOOR)", now)
+            else:
+                phantom = p['rule'] == "CORRECT" and p['evidence'] == 0
+                _exit(folder, p, "T", now, f"no inside sighting since {_fmt(t_ref)}",
+                      "no (never seen again after the one read that put them inside — maybe a wrong match)"
+                      if phantom else "yes")
     # EXIT N (once per night, silent)
     dt = datetime.fromtimestamp(now)
     today = dt.strftime("%Y-%m-%d")
@@ -1102,6 +1116,27 @@ def room_reset(by=None, now=None):
     except Exception as e:
         _log_error(f"room_reset: {type(e).__name__}: {e}")
         return []
+
+
+def restore_inside(folders, now=None):
+    """(2026-12-04, LIVE_RESTORE_AFTER_RESTART) The live system kept these people inside across an app.py restart → so
+    does the shadow: a RESTORE line each (not an ENTER, no notify); EXIT T counts from now. → folders restored."""
+    now = time.time() if now is None else now
+    done = []
+    try:
+        with _lock:
+            for f in folders:
+                p = _person(f)
+                if p['inside']:
+                    continue
+                p.update(inside=True, entered_at=now, rule="RESTORE", cand=None, pending=None, evidence=1,
+                         correct_src=None, last_any=max(p['last_any'], now))
+                log("RESTORE", f, "still inside after the app.py restart (the live system kept them) — "
+                                  "not an ENTER, no notify", now)
+                done.append(f)
+    except Exception as e:
+        _log_error(f"restore_inside: {type(e).__name__}: {e}")
+    return done
 
 
 # ── misc ───────────────────────────────────────────────────────────────────────

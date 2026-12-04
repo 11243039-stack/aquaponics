@@ -41,6 +41,21 @@ surv_box_names    = {}   # cam -> [((x1, y1, x2, y2), folder or None), ...] — 
 surv_hires        = {}
 
 
+# 攝影機設定 page (2026-12-04, camera_map.py): role → DirectShow device path of the camera it was resolved to at the
+# last refresh (= whose frames that position shows), and the mapping this run keeps after a save on that page
+ROLE_PATHS = {}
+_frozen_calibration = None
+
+
+def freeze_calibration(calibration):
+    """Called by the 攝影機設定 page just before it writes a new camera_calibration.json: every later refresh in this
+    run (reconnects of unplugged / failing cameras) keeps resolving the mapping this run started with, so a camera
+    that reconnects before the restart cannot open a camera another position still holds. Restart = new mapping."""
+    global _frozen_calibration
+    if _frozen_calibration is None and calibration:
+        _frozen_calibration = dict(calibration)
+
+
 def refresh_camera_indices():
     """Update YOLO_CAM_IDX and SURV_CAM_IDX from live camera enumeration.
 
@@ -50,9 +65,13 @@ def refresh_camera_indices():
     """
     global YOLO_CAM_IDX, SURV_CAM_IDX
     try:
-        mapping, _ = get_calibrated_indices(backend='msmf')    # cameras are opened with CAP_MSMF (2026-11-27)
+        # cameras are opened with CAP_MSMF (2026-11-27)
+        mapping, mf_devices = get_calibrated_indices(backend='msmf', calibration=_frozen_calibration)
         YOLO_CAM_IDX = mapping.get('yolo')
         SURV_CAM_IDX = {cid: mapping.get(f'cam{cid}') for cid in config.SURV_IDS}
+        by_index = {d['index']: d.get('device_path') for d in mf_devices or []}
+        ROLE_PATHS.clear()
+        ROLE_PATHS.update({r: by_index.get(i) for r, i in mapping.items() if by_index.get(i)})
         print(f"📷 Camera indices refreshed: YOLO={YOLO_CAM_IDX}, "
               f"攝影機={SURV_CAM_IDX}")
         tl.note_mapping({'yolo': YOLO_CAM_IDX, **SURV_CAM_IDX})

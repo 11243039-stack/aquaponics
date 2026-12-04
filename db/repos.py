@@ -75,6 +75,16 @@ def restore_person_state():
             rows = cur.fetchall()
 
         if rows:
+            # 2026-12-04 (LIVE_RESTORE_AFTER_RESTART): people inside at the last save stay inside after a short stop
+            from access_control import state as _st
+            kept, why = _st.restore_after_restart(rows)
+            for ff, name in kept:
+                elog(f"🔁 RESTORE | {name} | still inside after the app.py restart ({why}) — no EXIT/ENTER, no Telegram")
+            kept_ff = {ff for ff, _ in kept}
+            rows = [r for r in rows if r["face_folder"] not in kept_ff]
+            if rows and not kept and "off" not in why:
+                elog(f"🔁 RESTORE | - | nobody kept inside ({why}) → closing {len(rows)} open session(s)")
+        if rows:
             for r in rows:
                 try:
                     log_room_event("EXIT", r["person_name"], r["face_folder"], 0)

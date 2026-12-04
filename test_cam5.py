@@ -53,6 +53,14 @@ from access_control import config as acfg  # noqa: E402
 from access_control import door_gate as dg  # noqa: E402
 from access_control import state as st  # noqa: E402
 from access_control import state_machine as sm  # noqa: E402
+
+# The 2026-12-04 live rules (LIVE_CAM2_SOLO_ENTER … LIVE_SHADOW_ENTER) are tested in test_live_rules.py; this file checks
+# the rules as they were before them (the code the flags fall back to). Never write the real detection/room_state.json.
+acfg.LIVE_CAM2_SOLO_ENTER = acfg.LIVE_ABSENCE_EXIT = True
+acfg.LIVE_TIMEOUT_NEEDS_DOOR = acfg.LIVE_SILENT_REENTER = acfg.LIVE_SHADOW_ENTER = False
+acfg.LIVE_RESTORE_AFTER_RESTART = False
+acfg.SHADOW_T_NEEDS_DOOR = False
+st.save_runtime_state = lambda *a, **k: None
 from detection import camera_utils as cu  # noqa: E402
 from detection import config as dcfg  # noqa: E402
 from detection import events, runtime  # noqa: E402
