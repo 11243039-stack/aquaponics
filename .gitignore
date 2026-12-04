@@ -8,8 +8,11 @@ venv/
 temp_detection_*.jpg
 detection_log.txt
 detection/camera_calibration.json
+detection/camera_calibration.json.bak*
 detection/captures/
+detection/captures_archive/
 detection/detailed_log.txt
+detection/detailed_log.txt.*
 faces_db/
 .claude/
 *.log
@@ -19,3 +22,19 @@ detector_fixed.py
 debug_poly.py
 package-lock.json
 detection_log_analysis.txt
+detection/tuning_log.txt
+detection/tuning_log.txt.*
+detection/door_shadow_log.txt
+detection/door_shadow_log.txt.*
+detection/door_debug/
+detection/guest_captures/
+detection/guests_today.json
+detection/guests_today.json.tmp
+
+# ⚙ 魚缸 standard ranges saved by the web (2026-11-17), lab data, not code
+tank_ranges.json
+tank_ranges.json.tmp
+access_tests.json
+access_tests.json.tmp
+detection/room_state.json
+detection/room_state.json.tmp

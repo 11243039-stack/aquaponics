@@ -1,67 +1,119 @@
 <!DOCTYPE html>
 <html lang="zh-TW">
+
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <link rel="icon" href="favicon.ico?v=2" type="image/x-icon">
-    <title>人員管制管理 - 智慧物聯實驗室</title>
+    <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><rect width='64' height='64' rx='14' fill='%2313213C'/><svg x='14' y='7' width='36' height='50' viewBox='20 22 160 238' fill='none' stroke='%23C9A55C' stroke-width='14' stroke-linecap='round' stroke-linejoin='round'><path d='M28 252 V102 A72 72 0 0 1 172 102 V252 Z'/><path d='M36 168 q8 -6 16 0 t16 0 t16 0 t16 0 t16 0 t16 0 t16 0 t16 0'/><path d='M100 168 V94'/><path d='M100 146 C92 129 78 117 62 114 C67 131 82 144 100 146 Z'/><path d='M100 124 C108 107 122 95 138 92 C133 109 118 122 100 124 Z'/><path d='M100 94 C91 84 91 72 100 62 C109 72 109 84 100 94 Z'/><path d='M72 212 C84 196 112 194 132 212 C112 230 84 228 72 212 Z'/><path d='M72 212 L58 200 Q63 212 58 224 Z'/></svg></svg>">
+    <title>人員管制管理 - AQUATIC</title>
     <script src="https://cdn.tailwindcss.com"></script>
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700;900&family=Josefin+Sans:wght@600&display=swap">
     <style>
-        @import url('https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@300;400;500;600;700&display=swap');
-
+        /* Personnel page in the home-page style (2026-11-14): shared sidebar/header; table, modals and script unchanged except colours. */
+        :root {
+            --bg: oklch(96.5% .015 220);
+            --fg: oklch(24% .05 250);
+            --muted: oklch(50% .04 245);
+            --line: oklch(91% .02 230);
+            --primary: oklch(52% .16 250);
+            --secondary: oklch(94% .03 230);
+            --secondary-fg: oklch(30% .08 250);
+            --accent: oklch(93% .06 160);
+            --accent-fg: oklch(45% .13 160);
+            --success: oklch(65% .16 155);
+            --warn-soft: oklch(96% .05 85);
+            --warn-fg: oklch(52% .13 60);
+            --danger: oklch(58% .22 27);
+            --danger-soft: oklch(95% .04 20);
+            --danger-fg: oklch(49% .19 27);
+            --shadow-card: 0 8px 30px -12px oklch(40% .1 240 / .18);
+            --sidebar-w: 224px;
+        }
         body {
-            font-family: 'Noto Sans TC', sans-serif;
-            background: linear-gradient(160deg, #cffafe 0%, #e0f2fe 55%, #dcfce7 100%);
-            overflow-x: hidden;
-            margin: 0;
-            position: relative;
+            font-family: 'Noto Sans TC', 'Microsoft JhengHei', 'PingFang TC', system-ui, sans-serif;
+            color: var(--fg); margin: 0; min-height: 100vh; overflow-x: hidden;
+            background:
+                radial-gradient(ellipse at 80% 0%, oklch(90% .06 160 / .6), transparent 50%),
+                radial-gradient(ellipse at 20% 100%, oklch(90% .05 220), transparent 60%),
+                var(--bg);
         }
-
-        .ocean {
-            position: fixed;
-            top: 0; left: 0;
-            width: 100%; height: 100%;
-            z-index: -1;
-            overflow: hidden;
+        .t-muted { color: var(--muted); }
+        .t-primary { color: var(--primary); }
+        .sep { border-color: var(--line); }
+        /* logo A (2026-11-28): arch mark in the text colour (white on the blue sidebar), no tile + spaced wordmark */ .brand-mark { flex-shrink: 0; margin-right: 6px; color: inherit; display: block; } .brand-mark svg { width: 37px; height: 55px; display: block; } .brand-word { font-family: 'Josefin Sans', 'Noto Sans TC', system-ui, sans-serif; font-size: 21px; font-weight: 600; letter-spacing: .16em; text-transform: uppercase; line-height: 1.15; }
+        .panel {
+            position: relative; background: oklch(100% 0 0 / .85); border: 1px solid var(--line); border-radius: 20px;
+            box-shadow: var(--shadow-card); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
         }
-        .fish-shadow {
-            position: absolute;
-            fill: rgba(14, 116, 144, 0.13);
-            animation: swim-forward linear infinite;
+        .item { background: #fff; border-radius: 14px; box-shadow: var(--shadow-card); }
+        .p-title { font-size: 18px; font-weight: 700; }
+        .h-ic { width: 24px; height: 24px; flex-shrink: 0; color: var(--primary); }
+        .link-more { display: inline-flex; align-items: center; gap: 4px; padding: 6px 0; font-size: 14px; color: var(--primary); text-decoration: none; white-space: nowrap; }
+        .link-more:hover { text-decoration: underline; }
+        .link-more svg { width: 16px; height: 16px; }
+        .title-ic { width: 60px; height: 60px; border-radius: 16px; display: grid; place-items: center; flex-shrink: 0; background: #fff; color: var(--primary); box-shadow: var(--shadow-card); }
+        .title-ic svg { width: 32px; height: 32px; }
+        .pill { display: inline-flex; align-items: center; gap: 6px; padding: 2px 10px; border-radius: 999px; font-size: 12px; font-weight: 700; white-space: nowrap; }
+        .pill::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: currentColor; flex-shrink: 0; }
+        .pill.ok { background: var(--accent); color: var(--accent-fg); }
+        .pill.ok::before { background: var(--success); }
+        .pill.warn { background: var(--warn-soft); color: var(--warn-fg); }
+        .pill.bad { background: var(--danger-soft); color: var(--danger-fg); }
+        .pill.off { background: var(--secondary); color: var(--muted); }
+        .pill.plain::before { display: none; }
+        /* ── sidebar (a drawer below 1024 px) ── */
+        .sidebar {
+            position: fixed; inset: 0 auto 0 0; width: var(--sidebar-w); z-index: 60; display: flex; flex-direction: column;
+            background: linear-gradient(180deg, oklch(36% .13 255), oklch(41% .12 240) 55%, oklch(47% .1 218));
+            color: oklch(97% .01 230); transition: transform .2s ease;
         }
-        .leaf-float {
-            position: absolute;
-            animation: float-around ease-in-out infinite;
-            transform-origin: center;
+        .nav-item {
+            display: flex; align-items: center; gap: 14px; padding: 12px 16px; border-radius: 12px;
+            color: inherit; font-size: 14px; font-weight: 500; text-decoration: none; transition: background .15s;
         }
-        @keyframes swim-forward {
-            0%   { transform: translateX(110vw) translateY(0px); }
-            25%  { transform: translateX(75vw)  translateY(-18px); }
-            50%  { transform: translateX(45vw)  translateY(12px); }
-            75%  { transform: translateX(15vw)  translateY(-10px); }
-            100% { transform: translateX(-20vw) translateY(0px); }
+        .nav-item:hover { background: oklch(45% .12 245); }
+        .nav-item.active { background: linear-gradient(90deg, oklch(48% .12 225), oklch(53% .11 205)); color: #fff; font-weight: 700; box-shadow: var(--shadow-card); }
+        .nav-item svg { width: 20px; height: 20px; flex-shrink: 0; }
+        .nav-sep { height: 1px; margin: 10px 8px; background: oklch(100% 0 0 / .14); }
+        .backdrop { position: fixed; inset: 0; z-index: 55; background: oklch(24% .05 250 / .35); }
+        .main-col { min-height: 100vh; }
+        .icon-btn {
+            width: 32px; height: 32px; display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0;
+            border-radius: 9px; color: var(--muted); transition: background .15s, color .15s;
         }
-        @keyframes float-around {
-            0%,100% { transform: translateY(0px)   rotate(0deg); }
-            25%     { transform: translateY(-22px)  rotate(8deg); }
-            50%     { transform: translateY(-38px)  rotate(-4deg); }
-            75%     { transform: translateY(-18px)  rotate(10deg); }
+        .icon-btn:hover { background: oklch(52% .16 250 / .08); color: var(--fg); }
+        .icon-btn svg { width: 18px; height: 18px; }
+        @media (max-width: 767.98px) { .icon-btn { width: 40px; height: 40px; } }
+        @media (min-width: 1024px) {
+            .main-col { margin-left: var(--sidebar-w); }
+            .menu-btn, .backdrop { display: none !important; }
         }
-
-        .glass-card {
-            background: rgba(255, 255, 255, 0.82);
-            backdrop-filter: blur(14px);
-            -webkit-backdrop-filter: blur(14px);
-            border: 1px solid rgba(255, 255, 255, 0.55);
-            border-radius: 1.5rem;
-            box-shadow: 0 8px 32px rgba(14, 116, 144, 0.08);
+        @media (max-width: 1023.98px) {
+            .sidebar { transform: translateX(-100%); }
+            .sidebar.open { transform: translateX(0); box-shadow: 0 12px 40px oklch(24% .05 250 / .35); }
         }
-        .glass-header {
-            background: rgba(255, 255, 255, 0.90);
-            backdrop-filter: blur(15px);
-            border-bottom: 1px solid rgba(255, 255, 255, 0.3);
+        @media (prefers-reduced-motion: reduce) { .sidebar { transition: none; } }
+        /* personnel page: stats, table, modals (modal cards keep the class glass-card) */
+        .glass-card { background: #fff; border: 1px solid var(--line); border-radius: 20px; box-shadow: 0 24px 60px -20px oklch(24% .05 250 / .35); }
+        .stat-card { display: flex; align-items: center; gap: 14px; padding: 16px 18px; background: #fff; border: 1px solid var(--line); border-radius: 18px; box-shadow: var(--shadow-card); }
+        .stat-ic { width: 46px; height: 46px; border-radius: 14px; display: grid; place-items: center; flex-shrink: 0; background: var(--secondary); color: var(--primary); }
+        .stat-ic svg { width: 24px; height: 24px; }
+        .stat-ic.ok { background: var(--accent); color: var(--accent-fg); }
+        .stat-ic.bad { background: var(--danger-soft); color: var(--danger); }
+        .stat-num { font-size: 32px; font-weight: 900; line-height: 1.1; font-variant-numeric: tabular-nums; }
+        .stat-label { font-size: 13px; color: var(--muted); }
+        @media (max-width: 639.98px) {       /* phone: 3 compact stat cards in one row; row buttons 40 px */
+            .stat-card { flex-direction: column; gap: 6px; padding: 12px 8px; text-align: center; }
+            .stat-ic { width: 36px; height: 36px; border-radius: 11px; }
+            .stat-ic svg { width: 20px; height: 20px; }
+            .stat-num { font-size: 24px; }
+            .stat-label { font-size: 12px; }
+            #personnel-tbody button { min-width: 40px; min-height: 40px; display: inline-flex; align-items: center; justify-content: center; }
+            button[onclick="openAddModal()"], #search-input { min-height: 40px; }
         }
+        .cam-btn { padding: 8px 0; border-radius: 10px; font-size: 12px; font-weight: 700; background: #fff; color: var(--primary); border: 1px solid oklch(85% .05 250); transition: background .15s; }
+        .cam-btn:hover { background: oklch(96% .03 250); }
         .upload-zone {
             border: 2px dashed rgba(148, 163, 184, 0.5);
             transition: all 0.25s;
@@ -69,17 +121,26 @@
             border-radius: 0.75rem;
         }
         .upload-zone:hover {
-            border-color: rgba(14, 116, 144, 0.5);
-            background: rgba(14, 116, 144, 0.04);
+            border-color: oklch(52% .16 250 / .5);
+            background: oklch(52% .16 250 / .04);
         }
         .modal-overlay { background: rgba(15, 23, 42, 0.45); backdrop-filter: blur(4px); }
+        /* Modals never grow past the screen (2026-11-17): the card is at most the viewport height (minus the overlay's
+           p-2 / sm:p-4), its title + ✕ and its buttons stay put, and only the middle scrolls. The card is centred with
+           my-auto, not items-center: a flex-centred card taller than the overlay would hang above its top edge, where
+           no scrolling can reach it (the bug with 20+ photos). Photo grids get their own scroll after ~3 rows, so the
+           name / time fields stay close by however many photos a person has. */
+        .modal-card { max-height: calc(100vh - 1rem); max-height: calc(100dvh - 1rem); }
+        @media (min-width: 640px) { .modal-card { max-height: calc(100vh - 2rem); max-height: calc(100dvh - 2rem); } }
+        .modal-body { min-height: 120px; overscroll-behavior: contain; }
+        .modal-foot { border-top: 1px solid var(--line); }
+        .photo-grid { max-height: 238px; overflow-y: auto; padding: 6px 6px 2px 2px; margin: -6px -6px 0 -2px; }   /* room for the ✕ badges */
+        @media (min-width: 640px) { .photo-grid { max-height: 300px; } }
         .fade-in { animation: fadeIn 0.2s ease; }
         @keyframes fadeIn { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: translateY(0); } }
         input[type="time"]::-webkit-calendar-picker-indicator { filter: none; opacity: 0.6; }
 
         @media (max-width: 639px) {
-            .stats-card { padding: 0.75rem; }
-            .stats-card .text-4xl { font-size: 1.75rem; }
             #personnel-tbody tr {
                 display: block;
                 padding: 0.75rem;
@@ -109,54 +170,341 @@
             #personnel-tbody tr td { padding: 0.75rem 0.625rem; }
         }
     </style>
+    <!-- THEME:BEGIN — light / dark mode (2026-11-17). The SAME block sits in all 6 pages (index, tank, personnel,
+         history, login, register): change one, copy it to the others. Light = each page's own colours, untouched;
+         dark = only the overrides below (html[data-theme="dark"] …). The choice is kept per browser in
+         localStorage 'aq-theme' and set before the page is drawn, so there is no light flash. -->
+    <script>
+        (function () {
+            var t = null;
+            try { t = localStorage.getItem('aq-theme'); } catch (e) {}
+            document.documentElement.setAttribute('data-theme', t === 'dark' ? 'dark' : 'light');
+        })();
+        function syncThemeButtons() {
+            var dark = document.documentElement.getAttribute('data-theme') === 'dark';
+            document.querySelectorAll('.theme-toggle').forEach(function (b) {
+                b.setAttribute('aria-pressed', dark ? 'true' : 'false');
+                b.title = dark ? '切換為淺色模式' : '切換為深色模式';
+            });
+        }
+        function toggleTheme() {
+            var dark = document.documentElement.getAttribute('data-theme') !== 'dark';
+            document.documentElement.setAttribute('data-theme', dark ? 'dark' : 'light');
+            try { localStorage.setItem('aq-theme', dark ? 'dark' : 'light'); } catch (e) {}
+            syncThemeButtons();
+        }
+        document.addEventListener('DOMContentLoaded', syncThemeButtons);
+        // another open page of this site switched → follow it
+        window.addEventListener('storage', function (e) {
+            if (e.key !== 'aq-theme') return;
+            document.documentElement.setAttribute('data-theme', e.newValue === 'dark' ? 'dark' : 'light');
+            syncThemeButtons();
+        });
+    </script>
+    <style>
+        :root { --surface: #fff; --surface-2: oklch(98.6% .008 230); --surface-3: oklch(96% .012 235); }
+        .theme-toggle.icon-btn { margin-block: -6px; }      /* header button: the header keeps its 20-px text height */
+        @media (max-width: 767.98px) { .theme-toggle.icon-btn { margin-block: -10px; } }
+        .theme-toggle .ic-sun { display: none; }
+        html[data-theme="dark"] .theme-toggle .ic-sun { display: block; }
+        html[data-theme="dark"] .theme-toggle .ic-moon { display: none; }
+        .theme-fab {                       /* sign-in pages: no header, so a corner button */
+            position: fixed; top: 14px; right: 14px; z-index: 70; width: 40px; height: 40px; border-radius: 12px;
+            display: grid; place-items: center; background: var(--surface); color: var(--muted);
+            border: 1px solid var(--line); box-shadow: var(--shadow-card); cursor: pointer;
+        }
+        .theme-fab:hover { color: var(--fg); }
+        .theme-fab svg { width: 18px; height: 18px; }
+
+        /* ── dark ("dim" grey, 2026-11-17 user: "มืดเกินไป ให้เป็นเทาอ่อนๆ"): tokens ── */
+        html[data-theme="dark"] {
+            color-scheme: dark;
+            --bg: oklch(28.5% .012 255);
+            --fg: oklch(95% .006 250);
+            --muted: oklch(82% .014 250);
+            --line: oklch(46% .015 250);
+            --primary: oklch(82% .09 245);
+            --secondary: oklch(40% .016 250);
+            --secondary-fg: oklch(91% .025 240);
+            --accent: oklch(41% .05 160);
+            --accent-fg: oklch(89% .09 160);
+            --success: oklch(76% .13 155);
+            --warn-soft: oklch(42% .05 75);
+            --warn-fg: oklch(90% .09 80);
+            --danger: oklch(77% .15 25);
+            --danger-soft: oklch(41% .07 25);
+            --danger-fg: oklch(90% .06 25);
+            --shadow-card: 0 8px 24px -12px oklch(0% 0 0 / .45);
+            --surface: oklch(35.5% .013 252);
+            --surface-2: oklch(38.5% .014 252);
+            --surface-3: oklch(42% .015 252);
+        }
+        html[data-theme="dark"] body {
+            background:
+                radial-gradient(ellipse at 80% 0%, oklch(37% .035 180 / .35), transparent 50%),
+                radial-gradient(ellipse at 20% 100%, oklch(35% .03 240 / .5), transparent 60%),
+                var(--bg);
+        }
+
+        /* ── dark: shared frame (sidebar, header, cards) ── */
+        html[data-theme="dark"] .sidebar,
+        html[data-theme="dark"] .auth-brand { background: linear-gradient(180deg, oklch(30% .035 250), oklch(33% .035 238) 55%, oklch(36% .035 222)); }
+        html[data-theme="dark"] .nav-item:hover { background: oklch(40% .04 240); }
+        html[data-theme="dark"] .nav-item.active { background: linear-gradient(90deg, oklch(47% .07 228), oklch(50% .065 210)); }
+        html[data-theme="dark"] .icon-btn:hover { background: oklch(100% 0 0 / .09); }
+        html[data-theme="dark"] .panel { background: oklch(32% .013 252 / .94); }
+        html[data-theme="dark"] .item,
+        html[data-theme="dark"] .glass-card,
+        html[data-theme="dark"] .title-ic,
+        html[data-theme="dark"] .stat-card,
+        html[data-theme="dark"] .metric-card,
+        html[data-theme="dark"] .upd-pill,
+        html[data-theme="dark"] .hist-row,
+        html[data-theme="dark"] .occ-chip,
+        html[data-theme="dark"] .tank-card,
+        html[data-theme="dark"] .tank-ic,
+        html[data-theme="dark"] .sys-pill,
+        html[data-theme="dark"] .cam-btn,
+        html[data-theme="dark"] .input-field { background: var(--surface); }
+        html[data-theme="dark"] .time-btn.active { background: var(--surface-3); box-shadow: none; }
+        html[data-theme="dark"] .btn-page.active { background: oklch(52% .16 250); color: #fff; }
+        html[data-theme="dark"] .error-box { border-color: oklch(57% .1 25); }
+        html[data-theme="dark"] .success-box { border-color: oklch(56% .07 160); }
+
+        /* ── dark: home page ── */
+        html[data-theme="dark"] .sys-pill.warn { border-color: oklch(70% .1 80); }
+        html[data-theme="dark"] .sys-pill.off { border-color: var(--line); }
+        html[data-theme="dark"] .tile:not(.is-main):hover,
+        html[data-theme="dark"] .tile:focus-visible { box-shadow: 0 0 0 2px var(--bg), 0 0 0 4px var(--primary); }
+        html[data-theme="dark"] .hist-dot { background: oklch(58% .015 250); }
+        html[data-theme="dark"] .hist-dot.in { background: var(--success); }
+        html[data-theme="dark"] .tank-head { background: linear-gradient(135deg, oklch(39% .03 215), oklch(38.5% .028 170)); }
+        html[data-theme="dark"] .tank-wave path { fill: var(--surface); }
+        html[data-theme="dark"] .metric { background: var(--surface-2); }
+        html[data-theme="dark"] .amber-gradient { border-color: oklch(60% .08 80) !important; }
+        html[data-theme="dark"] .bg-danger,
+        html[data-theme="dark"] .metric-card.bg-danger { border-color: oklch(60% .12 25) !important; }
+        html[data-theme="dark"] .sensor-fault { background: var(--surface-2) !important; }
+        html[data-theme="dark"] .tile { background: oklch(22% .01 250); box-shadow: inset 0 0 0 1px var(--line); }
+        html[data-theme="dark"] input:not(:checked) + .slider { background-color: oklch(52% .015 250); }
+        html[data-theme="dark"] .rng[data-m="temp"] { --c: oklch(80% .12 55); --c-soft: oklch(43% .05 55); }
+        html[data-theme="dark"] .rng[data-m="ph"] { --c: oklch(82% .09 245); --c-soft: oklch(43% .05 250); }
+        html[data-theme="dark"] .rng[data-m="do"] { --c: oklch(82% .08 205); --c-soft: oklch(42% .045 205); }
+        html[data-theme="dark"] .tube { background: oklch(44% .016 250); }
+        html[data-theme="dark"] #guest-inside-badge { background: oklch(40.5% .05 250) !important; }
+        html[data-theme="dark"] .cmd-card[data-tone="bad"] { border-color: oklch(60% .12 25); }
+        html[data-theme="dark"] .alert-filter.is-active { box-shadow: none; }
+        html[data-theme="dark"] .m-chart .mc-band { fill: oklch(78% .13 155); opacity: .2; }
+        html[data-theme="dark"] .m-chart .mc-empty { fill: var(--muted); }
+        html[data-theme="dark"] .m-chart .mc-ok { --c: oklch(84% .09 245); }
+        html[data-theme="dark"] .m-chart .mc-warn { --c: oklch(87% .11 75); }
+        html[data-theme="dark"] .m-chart .mc-bad { --c: oklch(80% .13 25); }
+        html[data-theme="dark"] .m-chart .mc-off { --c: oklch(72% .015 250); }
+
+        /* ── dark: Tailwind colour classes used in the pages (neutrals → surfaces / text greys; tints → dim tints;
+              solid buttons and badges keep their colour) ── */
+        html[data-theme="dark"] .bg-white,
+        html[data-theme="dark"] .bg-white\/60,
+        html[data-theme="dark"] .bg-white\/70,
+        html[data-theme="dark"] .bg-white\/80,
+        html[data-theme="dark"] .hover\:bg-white:hover { background-color: var(--surface); }
+        html[data-theme="dark"] .bg-slate-50,
+        html[data-theme="dark"] .bg-slate-50\/50,
+        html[data-theme="dark"] .bg-slate-50\/60 { background-color: var(--surface-2); }
+        html[data-theme="dark"] .bg-slate-100,
+        html[data-theme="dark"] .hover\:bg-slate-100:hover,
+        html[data-theme="dark"] .disabled\:bg-slate-100:disabled { background-color: var(--surface-3); }
+        html[data-theme="dark"] .bg-slate-200,
+        html[data-theme="dark"] .hover\:bg-slate-200:hover { background-color: oklch(47% .015 250); }
+        html[data-theme="dark"] .bg-slate-300 { background-color: oklch(56% .015 250); }
+        html[data-theme="dark"] .bg-slate-400 { background-color: oklch(63% .015 250); }
+        html[data-theme="dark"] .text-slate-800,
+        html[data-theme="dark"] .text-slate-700,
+        html[data-theme="dark"] .hover\:text-slate-700:hover,
+        html[data-theme="dark"] .hover\:text-slate-600:hover { color: var(--fg); }
+        html[data-theme="dark"] .text-slate-600 { color: oklch(89% .01 250); }
+        html[data-theme="dark"] .text-slate-500 { color: var(--muted); }
+        html[data-theme="dark"] .text-slate-400,
+        html[data-theme="dark"] .text-slate-300 { color: oklch(80% .014 250); }
+        html[data-theme="dark"] .placeholder-slate-400::placeholder { color: oklch(72% .014 250); }
+        html[data-theme="dark"] .border-slate-100,
+        html[data-theme="dark"] .border-slate-100\/80,
+        html[data-theme="dark"] .border-slate-200 { border-color: var(--line); }
+        html[data-theme="dark"] .border-white { border-color: var(--surface); }
+
+        html[data-theme="dark"] .bg-blue-50 { background-color: oklch(40% .035 250); }
+        html[data-theme="dark"] .bg-blue-50\/30,
+        html[data-theme="dark"] .bg-blue-50\/40,
+        html[data-theme="dark"] .hover\:bg-blue-50\/30:hover,
+        html[data-theme="dark"] .hover\:bg-blue-50\/40:hover { background-color: oklch(65% .08 250 / .14); }
+        html[data-theme="dark"] .bg-blue-50\/70 { background-color: oklch(65% .08 250 / .2); }
+        html[data-theme="dark"] .bg-blue-100,
+        html[data-theme="dark"] .hover\:bg-blue-100:hover { background-color: oklch(44% .055 250); }
+        html[data-theme="dark"] .border-blue-100 { border-color: oklch(52% .055 250); }
+        html[data-theme="dark"] .text-blue-700,
+        html[data-theme="dark"] .text-blue-600,
+        html[data-theme="dark"] .hover\:text-blue-700:hover { color: oklch(88% .07 245); }
+        html[data-theme="dark"] .text-blue-500,
+        html[data-theme="dark"] .text-blue-400 { color: oklch(84% .09 245); }
+        html[data-theme="dark"] .focus\:ring-blue-100:focus { --tw-ring-color: oklch(65% .1 250 / .5); }
+
+        html[data-theme="dark"] .bg-red-50,
+        html[data-theme="dark"] .hover\:bg-red-50:hover { background-color: oklch(40% .055 25); }
+        html[data-theme="dark"] .bg-red-100,
+        html[data-theme="dark"] .hover\:bg-red-100:hover { background-color: oklch(44% .07 25); }
+        html[data-theme="dark"] .border-red-100,
+        html[data-theme="dark"] .border-red-200 { border-color: oklch(58% .1 25); }
+        html[data-theme="dark"] .text-red-700,
+        html[data-theme="dark"] .text-red-600,
+        html[data-theme="dark"] .hover\:text-red-600:hover { color: oklch(89% .07 25); }
+        html[data-theme="dark"] .text-red-500,
+        html[data-theme="dark"] .text-red-400 { color: oklch(83% .11 25); }
+
+        html[data-theme="dark"] .bg-amber-50,
+        html[data-theme="dark"] .bg-amber-100,
+        html[data-theme="dark"] .hover\:bg-amber-100:hover { background-color: oklch(42% .05 75); }
+        html[data-theme="dark"] .border-amber-200 { border-color: oklch(60% .08 80); }
+        html[data-theme="dark"] .text-amber-700,
+        html[data-theme="dark"] .text-amber-600,
+        html[data-theme="dark"] .hover\:text-amber-700:hover { color: oklch(91% .09 80); }
+        html[data-theme="dark"] .text-amber-500 { color: oklch(88% .11 75); }
+
+        html[data-theme="dark"] .bg-green-100 { background-color: oklch(41% .05 155); }
+        html[data-theme="dark"] .border-green-200 { border-color: oklch(57% .07 155); }
+        html[data-theme="dark"] .text-green-700,
+        html[data-theme="dark"] .text-green-600 { color: oklch(89% .09 155); }
+
+        html[data-theme="dark"] .bg-orange-50\/70,
+        html[data-theme="dark"] .bg-orange-100 { background-color: oklch(41% .05 55); }
+        html[data-theme="dark"] .border-orange-100 { border-color: oklch(55% .06 55); }
+        html[data-theme="dark"] .text-orange-700,
+        html[data-theme="dark"] .text-orange-500 { color: oklch(89% .08 55); }
+
+        html[data-theme="dark"] .bg-cyan-50\/70,
+        html[data-theme="dark"] .bg-cyan-100 { background-color: oklch(40% .04 210); }
+        html[data-theme="dark"] .border-cyan-100 { border-color: oklch(55% .05 210); }
+        html[data-theme="dark"] .text-cyan-700,
+        html[data-theme="dark"] .text-cyan-600,
+        html[data-theme="dark"] .text-cyan-500 { color: oklch(89% .06 210); }
+    </style>
+    <!-- THEME:END -->
 </head>
-<body class="min-h-screen text-slate-800">
 
-    <!-- Animated background -->
-    <div class="ocean">
-        <svg class="fish-shadow" style="top:8%;width:175px;animation-duration:46s;animation-delay:0s;" viewBox="0 0 550 290">
-            <path d="M42,145 C68,100 130,74 175,72 C202,71 208,47 232,32 C250,18 270,16 286,28 C302,40 306,62 330,72 C358,82 378,108 398,122 L510,40 L458,145 L510,250 L398,168 C372,182 345,204 308,220 C268,238 215,248 175,242 C136,236 80,208 42,145 Z"/>
-        </svg>
-        <svg class="fish-shadow" style="top:42%;width:220px;animation-duration:58s;animation-delay:-20s;" viewBox="0 0 550 290">
-            <path d="M42,145 C68,100 130,74 175,72 C202,71 208,47 232,32 C250,18 270,16 286,28 C302,40 306,62 330,72 C358,82 378,108 398,122 L510,40 L458,145 L510,250 L398,168 C372,182 345,204 308,220 C268,238 215,248 175,242 C136,236 80,208 42,145 Z"/>
-        </svg>
-        <svg class="fish-shadow" style="top:72%;width:140px;animation-duration:42s;animation-delay:-34s;" viewBox="0 0 550 290">
-            <path d="M42,145 C68,100 130,74 175,72 C202,71 208,47 232,32 C250,18 270,16 286,28 C302,40 306,62 330,72 C358,82 378,108 398,122 L510,40 L458,145 L510,250 L398,168 C372,182 345,204 308,220 C268,238 215,248 175,242 C136,236 80,208 42,145 Z"/>
-        </svg>
-        <svg class="leaf-float" style="top:5%;left:8%;width:42px;animation-duration:11s;fill:rgba(16,185,129,0.22);" viewBox="0 0 300 500">
-            <path d="M150,490 C90,450 30,370 25,270 C20,170 75,50 150,15 C225,50 280,170 275,270 C270,370 210,450 150,490 Z"/>
-        </svg>
-        <svg class="leaf-float" style="top:20%;left:90%;width:50px;animation-duration:14s;animation-delay:-4s;fill:rgba(6,182,212,0.18);" viewBox="0 0 512 512">
-            <path d="M256 20 C 356 20, 490 140, 490 256 C 490 372, 356 492, 256 492 C 156 492, 22 372, 22 256 C 22 140, 156 20, 256 20 Z"/>
-        </svg>
-        <svg class="leaf-float" style="top:55%;left:85%;width:38px;animation-duration:13s;animation-delay:-7s;fill:rgba(52,211,153,0.20);" viewBox="0 0 300 500">
-            <path d="M150,490 C90,450 30,370 25,270 C20,170 75,50 150,15 C225,50 280,170 275,270 C270,370 210,450 150,490 Z"/>
-        </svg>
-        <svg class="leaf-float" style="top:80%;left:10%;width:46px;animation-duration:15s;animation-delay:-9s;fill:rgba(20,184,166,0.18);" viewBox="0 0 512 512">
-            <path d="M256 20 C 356 20, 490 140, 490 256 C 490 372, 356 492, 256 492 C 156 492, 22 372, 22 256 C 22 140, 156 20, 256 20 Z"/>
-        </svg>
-    </div>
+<body>
 
-    <!-- Header -->
-    <header class="glass-header border-b border-white/30 px-3 sm:px-6 py-3 sm:py-4 sticky top-0 z-20">
-        <div class="max-w-6xl mx-auto flex items-center justify-between gap-2">
-            <div class="flex items-center gap-2 sm:gap-4 min-w-0">
-                <a href="/" class="flex items-center gap-1.5 text-cyan-600 hover:text-cyan-700 transition-colors text-sm font-medium shrink-0">
-                    <i class="fas fa-arrow-left"></i><span class="hidden sm:inline">返回儀表板</span>
-                </a>
-                <div class="w-px h-5 bg-slate-300 shrink-0"></div>
-                <div class="flex items-center gap-1.5 sm:gap-2 min-w-0">
-                    <i class="fas fa-user-shield text-cyan-600 shrink-0"></i>
-                    <span class="font-bold text-slate-800 text-sm sm:text-base truncate">人員管制管理</span>
-            <span class="text-slate-400 text-xs sm:text-sm font-normal hidden sm:inline">Personnel Access Control</span>
+    <!-- ══ Sidebar (fixed; a drawer below 1024 px) — only pages that exist ══ -->
+    <aside id="sidebar" class="sidebar" aria-label="主選單">
+        <div class="flex items-center gap-2 px-5 py-6 shrink-0">
+            <span class="brand-mark" aria-hidden="true"><svg viewBox="20 22 160 238" fill="none" stroke="currentColor" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"><path d="M28 252 V102 A72 72 0 0 1 172 102 V252 Z"/><path d="M36 168 q8 -6 16 0 t16 0 t16 0 t16 0 t16 0 t16 0 t16 0 t16 0"/><path d="M100 168 V94"/><path d="M100 146 C92 129 78 117 62 114 C67 131 82 144 100 146 Z"/><path d="M100 124 C108 107 122 95 138 92 C133 109 118 122 100 124 Z"/><path d="M100 94 C91 84 91 72 100 62 C109 72 109 84 100 94 Z"/><path d="M72 212 C84 196 112 194 132 212 C112 230 84 228 72 212 Z"/><path d="M72 212 L58 200 Q63 212 58 224 Z"/></svg></span>
+            <div>
+                <div class="brand-word">Aquatic</div>
+                <div class="text-xs leading-tight opacity-90">Smart Aquaponics Lab<br>TCU</div>
             </div>
         </div>
+        <nav class="flex-1 min-h-0 overflow-y-auto px-3 space-y-1">
+            <a href="/" class="nav-item" data-nav="home"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 21v-8a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v8"/><path d="M3 10a2 2 0 0 1 .709-1.528l7-6a2 2 0 0 1 2.582 0l7 6A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>首頁</a>
+            <a href="/personnel" class="nav-item active" data-nav="personnel" aria-current="page"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><path d="M16 3.128a4 4 0 0 1 0 7.744"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><circle cx="9" cy="7" r="4"/></svg>人員管制管理</a>
+            <a href="/history" class="nav-item" data-nav="history"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l4 2"/></svg>進出歷史紀錄</a>
+            <a href="/test" class="nav-item" data-nav="test"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="8" height="4" x="8" y="2" rx="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><path d="m9 14 2 2 4-4"/></svg>進出測試</a>
+            <a href="/cameras" class="nav-item" data-nav="cameras"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z"/><circle cx="12" cy="13" r="3"/></svg>攝影機設定</a>
+            <a href="/tank/1" class="nav-item" data-nav="tank1"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22a7 7 0 0 0 7-7c0-2-1-3.9-3-5.5s-3.5-4-4-6.5c-.5 2.5-2 4.9-4 6.5C6 11.1 5 13 5 15a7 7 0 0 0 7 7z"/></svg>魚缸 1</a>
+            <a href="/tank/2" class="nav-item" data-nav="tank2"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22a7 7 0 0 0 7-7c0-2-1-3.9-3-5.5s-3.5-4-4-6.5c-.5 2.5-2 4.9-4 6.5C6 11.1 5 13 5 15a7 7 0 0 0 7 7z"/></svg>魚缸 2</a>
+            <a href="/tank/3" class="nav-item" data-nav="tank3"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22a7 7 0 0 0 7-7c0-2-1-3.9-3-5.5s-3.5-4-4-6.5c-.5 2.5-2 4.9-4 6.5C6 11.1 5 13 5 15a7 7 0 0 0 7 7z"/></svg>魚缸 3</a>
+            <div class="nav-sep"></div>
+            <a href="/register" class="nav-item" title="為新成員建立登入帳號"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M19 8v6"/><path d="M22 11h-6"/></svg>新增帳號</a>
+            <a href="/logout" class="nav-item" title="登出"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m16 17 5-5-5-5"/><path d="M21 12H9"/><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/></svg>登出</a>
+        </nav>
+        <div class="px-5 pt-4 pb-6 text-center shrink-0">
+            <div class="font-bold">慈濟大學</div>
+            <div class="text-xs opacity-90">TzuChi University</div>
+            <div class="mt-3 text-sm tracking-widest opacity-90">科技 × 永續 × 未來</div>
         </div>
-    </header>
+    </aside>
+    <div id="nav-backdrop" class="backdrop hidden" onclick="toggleNav(false)"></div>
 
+    <div class="main-col">
+        <div class="px-4 pt-4 pb-8 lg:px-6 lg:pt-6">
+            <header class="flex items-center gap-3">
+                <button type="button" class="menu-btn icon-btn -ml-1" onclick="toggleNav(true)" aria-label="開啟選單"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5h16"/><path d="M4 12h16"/><path d="M4 19h16"/></svg></button>
+                <div class="flex min-w-0 items-center gap-2 text-base font-medium t-muted">
+                    <svg class="w-5 h-5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 21v-8a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v8"/><path d="M3 10a2 2 0 0 1 .709-1.528l7-6a2 2 0 0 1 2.582 0l7 6A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg><a href="/" class="hover:underline">首頁</a> <span>/</span> <span id="crumb-current" class="truncate" style="color: var(--fg)">人員管制管理</span>
+                </div>
+                <div class="ml-auto flex items-center gap-2 text-sm">
+                    <svg class="w-4 h-4 t-primary hidden md:block" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 2v4"/><path d="M16 2v4"/><rect width="18" height="18" x="3" y="4" rx="2"/><path d="M3 10h18"/></svg>
+                    <span id="clock-date" class="hidden md:inline"></span>
+                    <b id="clock-time" class="tabular-nums"></b>
+                    <button type="button" class="theme-toggle icon-btn" onclick="toggleTheme()" aria-pressed="false" aria-label="深色模式" title="切換為深色模式"><svg class="ic-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg><svg class="ic-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/></svg></button>
+                </div>
+            </header>
+
+            <div class="mt-4 flex flex-wrap items-end justify-between gap-4">
+                <div class="flex min-w-0 items-center gap-3">
+                    <span class="title-ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><path d="M16 3.128a4 4 0 0 1 0 7.744"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><circle cx="9" cy="7" r="4"/></svg></span>
+                    <div class="min-w-0">
+                        <h1 class="text-3xl sm:text-4xl font-black">人員管制管理</h1>
+                        <p class="text-base t-muted">授權人員、人臉照片與授權時段</p>
+                    </div>
+                </div>
+            </div>
+
+            <main class="mt-5 space-y-4 sm:space-y-5">
+
+                <!-- Stats -->
+                <div class="grid grid-cols-3 gap-2 sm:gap-4">
+                    <div class="stat-card"><span class="stat-ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><path d="M16 3.128a4 4 0 0 1 0 7.744"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><circle cx="9" cy="7" r="4"/></svg></span>
+                        <div><div class="stat-num t-primary" id="stat-total">—</div><div class="stat-label">總人員數</div></div></div>
+                    <div class="stat-card"><span class="stat-ic ok"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m16 11 2 2 4-4"/><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/></svg></span>
+                        <div><div class="stat-num" style="color: var(--accent-fg)" id="stat-active">—</div><div class="stat-label">啟用授權</div></div></div>
+                    <div class="stat-card"><span class="stat-ic bad"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="m17 8 5 5"/><path d="m22 8-5 5"/></svg></span>
+                        <div><div class="stat-num" style="color: var(--danger)" id="stat-inactive">—</div><div class="stat-label">已停用</div></div></div>
+                </div>
+
+                <!-- Table Card -->
+                <div class="panel overflow-hidden">
+                    <div class="px-4 sm:px-6 py-3 sm:py-4 border-b border-slate-100 flex flex-wrap items-center justify-between gap-3">
+                        <h2 class="font-bold text-slate-800 flex items-center gap-2 text-sm sm:text-base">
+                            <i class="fas fa-list text-blue-600 text-sm"></i>授權人員列表
+                        </h2>
+                        <div class="flex w-full items-center gap-2 sm:w-auto">
+                            <button onclick="openAddModal()"
+                                    class="bg-blue-600 hover:bg-blue-700 text-white text-xs sm:text-sm font-semibold px-3 sm:px-4 py-1.5 sm:py-2 rounded-xl transition-colors shadow-sm whitespace-nowrap">
+                                <i class="fas fa-plus"></i> <span class="hidden sm:inline">新增人員</span><span class="sm:hidden">新增</span>
+                            </button>
+                            <input type="text" id="search-input" placeholder="搜尋姓名 / 編號..."
+                                   oninput="filterTable(this.value)"
+                                   class="bg-white/60 border border-slate-200 rounded-xl px-3 py-1.5 text-sm text-slate-700 placeholder-slate-400 focus:outline-none focus:border-blue-400 focus:ring-2 focus:ring-blue-100 min-w-0 flex-1 sm:flex-none sm:w-52 transition-all">
+                        </div>
+                    </div>
+
+                    <div class="overflow-x-auto">
+                        <table class="w-full text-sm">
+                            <thead>
+                                <tr class="bg-slate-50 text-slate-500 text-xs uppercase tracking-wider border-b border-slate-100">
+                                    <th class="px-3 sm:px-5 py-3 text-left font-semibold">照片</th>
+                                    <th class="px-3 sm:px-5 py-3 text-left font-semibold">姓名</th>
+                                    <th class="px-3 sm:px-5 py-3 text-left font-semibold hidden sm:table-cell">員工編號</th>
+                                    <th class="px-3 sm:px-5 py-3 text-left font-semibold hidden sm:table-cell">職位</th>
+                                    <th class="px-3 sm:px-5 py-3 text-left font-semibold hidden md:table-cell">授權時段</th>
+                                    <th class="px-3 sm:px-5 py-3 text-center font-semibold">狀態</th>
+                                    <th class="px-3 sm:px-5 py-3 text-center font-semibold">操作</th>
+                                </tr>
+                            </thead>
+                            <tbody id="personnel-tbody">
+                                <tr>
+                                    <td colspan="7" class="px-3 sm:px-5 py-8 sm:py-12 text-center text-slate-400">
+                                        <i class="fas fa-spinner fa-spin text-xl mb-3 block text-blue-400"></i>載入中...
+                                    </td>
+                                </tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </main>
+        </div>
+    </div>
     <!-- ─── Capture Preview Modal ─── -->
-    <div id="capture-preview-modal" class="fixed inset-0 modal-overlay hidden z-[60] flex items-center justify-center p-2 sm:p-4">
-        <div class="glass-card w-full max-w-md p-4 sm:p-5 fade-in modal-content rounded-xl sm:rounded-[1.5rem]">
+    <div id="capture-preview-modal" class="fixed inset-0 modal-overlay hidden z-[80] flex justify-center overflow-y-auto p-2 sm:p-4">
+        <div class="glass-card w-full max-w-md my-auto p-4 sm:p-5 fade-in modal-content rounded-xl sm:rounded-[1.5rem]">
             <div class="flex items-center justify-between mb-3">
                 <h3 class="text-base sm:text-lg font-bold text-slate-800">拍照引導 — <span id="preview-cam-label">攝影機 1</span></h3>
                 <button onclick="closeCapturePreview()"
@@ -193,83 +541,24 @@
                     取消
                 </button>
                 <button id="preview-capture-btn" onclick="confirmCapture()" disabled
-                        class="flex-1 bg-cyan-600/40 text-white font-semibold py-2.5 rounded-xl transition-colors text-xs sm:text-sm">
+                        class="flex-1 bg-blue-600/40 text-white font-semibold py-2.5 rounded-xl transition-colors text-xs sm:text-sm">
                     拍照
                 </button>
             </div>
         </div>
     </div>
-    <main class="max-w-6xl mx-auto px-3 sm:px-6 py-4 sm:py-8 space-y-4 sm:space-y-6">
-
-        <!-- Stats -->
-        <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 sm:gap-4">
-            <div class="glass-card p-4 sm:p-5 text-center stats-card">
-                <div class="text-3xl sm:text-4xl font-black text-cyan-600 mb-1" id="stat-total">—</div>
-                <div class="text-slate-500 text-xs sm:text-sm font-medium">總人員數</div>
-            </div>
-            <div class="glass-card p-4 sm:p-5 text-center stats-card">
-                <div class="text-3xl sm:text-4xl font-black text-green-600 mb-1" id="stat-active">—</div>
-                <div class="text-slate-500 text-xs sm:text-sm font-medium">啟用授權</div>
-            </div>
-            <div class="glass-card p-4 sm:p-5 text-center stats-card">
-                <div class="text-3xl sm:text-4xl font-black text-red-500 mb-1" id="stat-inactive">—</div>
-                <div class="text-slate-500 text-xs sm:text-sm font-medium">已停用</div>
-            </div>
-        </div>
-
-        <!-- Table Card -->
-        <div class="glass-card overflow-hidden">
-            <div class="px-4 sm:px-6 py-3 sm:py-4 border-b border-slate-100 flex items-center justify-between gap-3">
-                <h2 class="font-bold text-slate-800 flex items-center gap-2 text-sm sm:text-base">
-                    <i class="fas fa-list text-cyan-600 text-sm"></i>授權人員列表
-                </h2>
-                <div class="flex items-center gap-2">
-                    <button onclick="openAddModal()"
-                            class="bg-cyan-600 hover:bg-cyan-700 text-white text-xs sm:text-sm font-semibold px-3 sm:px-4 py-1.5 sm:py-2 rounded-xl transition-colors shadow-sm whitespace-nowrap">
-                        <i class="fas fa-plus"></i> <span class="hidden sm:inline">新增人員</span><span class="sm:hidden">新增</span>
-                    </button>
-                    <input type="text" id="search-input" placeholder="搜尋姓名 / 編號..."
-                           oninput="filterTable(this.value)"
-                           class="bg-white/60 border border-slate-200 rounded-xl px-3 py-1.5 text-sm text-slate-700 placeholder-slate-400 focus:outline-none focus:border-cyan-400 focus:ring-2 focus:ring-cyan-100 w-28 sm:w-52 transition-all">
-                </div>
-            </div>
-
-            <div class="overflow-x-auto">
-                <table class="w-full text-sm">
-                    <thead>
-                        <tr class="bg-slate-50 text-slate-500 text-xs uppercase tracking-wider border-b border-slate-100">
-                            <th class="px-3 sm:px-5 py-3 text-left font-semibold">照片</th>
-                            <th class="px-3 sm:px-5 py-3 text-left font-semibold">姓名</th>
-                            <th class="px-3 sm:px-5 py-3 text-left font-semibold hidden sm:table-cell">員工編號</th>
-                            <th class="px-3 sm:px-5 py-3 text-left font-semibold hidden sm:table-cell">職位</th>
-                            <th class="px-3 sm:px-5 py-3 text-left font-semibold hidden md:table-cell">授權時段</th>
-                            <th class="px-3 sm:px-5 py-3 text-center font-semibold">狀態</th>
-                            <th class="px-3 sm:px-5 py-3 text-center font-semibold">操作</th>
-                        </tr>
-                    </thead>
-                    <tbody id="personnel-tbody">
-                        <tr>
-                            <td colspan="7" class="px-3 sm:px-5 py-8 sm:py-12 text-center text-slate-400">
-                                <i class="fas fa-spinner fa-spin text-xl mb-3 block text-cyan-400"></i>載入中...
-                            </td>
-                        </tr>
-                    </tbody>
-                </table>
-            </div>
-        </div>
-    </main>
-
     <!-- ─── Add / Edit Modal ─── -->
-    <div id="modal" class="fixed inset-0 modal-overlay hidden z-50 flex items-start sm:items-center justify-center overflow-y-auto">
-        <div class="glass-card w-full max-w-md m-2 sm:m-4 p-4 sm:p-6 fade-in modal-content rounded-xl sm:rounded-[1.5rem]">
+    <div id="modal" class="fixed inset-0 modal-overlay hidden z-[70] flex justify-center overflow-y-auto p-2 sm:p-4">
+        <div class="glass-card modal-card w-full max-w-md my-auto flex flex-col fade-in modal-content rounded-xl sm:rounded-[1.5rem]">
 
-            <div class="flex items-center justify-between mb-4 sm:mb-5">
+            <div class="flex items-center justify-between shrink-0 px-4 sm:px-6 pt-4 sm:pt-6 pb-3 sm:pb-4">
                 <h3 class="text-base sm:text-lg font-bold text-slate-800" id="modal-title">新增人員</h3>
                 <button onclick="closeModal()"
                         class="text-slate-400 hover:text-slate-600 text-2xl leading-none w-8 h-8 flex items-center justify-center rounded-xl hover:bg-slate-100 transition-colors shrink-0">&times;</button>
             </div>
 
-            <form id="personnel-form" onsubmit="submitForm(event)">
+            <form id="personnel-form" onsubmit="submitForm(event)" class="flex flex-col flex-1 min-h-0">
+                <div class="modal-body flex-1 min-h-0 overflow-y-auto px-4 sm:px-6 pb-4">
                 <input type="hidden" id="edit-id">
 
                 <!-- Photo upload -->
@@ -290,7 +579,7 @@
                             </span>
                             <span class="text-[10px] sm:text-xs text-slate-400">移到照片上可刪除</span>
                         </div>
-                        <div id="existing-photos-grid" class="flex flex-wrap gap-1.5 sm:gap-2"></div>
+                        <div id="existing-photos-grid" class="photo-grid flex flex-wrap gap-1.5 sm:gap-2"></div>
                     </div>
 
                     <!-- Upload zone -->
@@ -307,22 +596,26 @@
 
                     <div class="mt-1.5 sm:mt-2 space-y-1.5">
                         <label class="text-xs text-slate-500 font-semibold uppercase tracking-wide">選擇攝影機拍照</label>
-                        <div class="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
+                        <div class="grid grid-cols-3 sm:grid-cols-5 gap-1.5">
                             <button type="button" onclick="openCapturePreview('yolo')"
-                                    style="background:#6366f1;color:white;padding:8px 0;border:none;border-radius:10px;font-size:11px;font-weight:600;cursor:pointer;transition:all 0.15s">
+                                    class="cam-btn">
                                 <i class="fas fa-camera"></i> 攝影機 1
                             </button>
                             <button type="button" onclick="openCapturePreview('cam1')"
-                                    style="background:#10b981;color:white;padding:8px 0;border:none;border-radius:10px;font-size:11px;font-weight:600;cursor:pointer;transition:all 0.15s">
+                                    class="cam-btn">
                                 <i class="fas fa-camera"></i> 攝影機 2
                             </button>
                             <button type="button" onclick="openCapturePreview('cam2')"
-                                    style="background:#f59e0b;color:white;padding:8px 0;border:none;border-radius:10px;font-size:11px;font-weight:600;cursor:pointer;transition:all 0.15s">
+                                    class="cam-btn">
                                 <i class="fas fa-camera"></i> 攝影機 3
                             </button>
                             <button type="button" onclick="openCapturePreview('cam3')"
-                                    style="background:#ec4899;color:white;padding:8px 0;border:none;border-radius:10px;font-size:11px;font-weight:600;cursor:pointer;transition:all 0.15s">
+                                    class="cam-btn">
                                 <i class="fas fa-camera"></i> 攝影機 4
+                            </button>
+                            <button type="button" onclick="openCapturePreview('cam4')"
+                                    class="cam-btn">
+                                <i class="fas fa-camera"></i> 攝影機 5
                             </button>
                         </div>
                         <p class="text-[10px] sm:text-[11px] text-slate-400 mt-0.5">按下後預覽確認是否為正確的攝影機</p>
@@ -333,7 +626,7 @@
                         <div class="text-xs text-slate-500 mb-1.5 sm:mb-2">
                             新選擇 <span id="new-count" class="text-slate-700 font-bold">0</span> 張（尚未上傳）
                         </div>
-                        <div id="new-photos-grid" class="flex flex-wrap gap-1.5 sm:gap-2"></div>
+                        <div id="new-photos-grid" class="photo-grid flex flex-wrap gap-1.5 sm:gap-2"></div>
                     </div>
                 </div>
 
@@ -342,41 +635,42 @@
                     <div>
                         <label class="block text-xs text-slate-500 mb-1 sm:mb-1.5 font-semibold">姓名 <span class="text-red-500">*</span></label>
                         <input type="text" id="f-name" name="name" required placeholder="例：張三"
-                               class="w-full bg-white/70 border border-slate-200 rounded-xl px-3 py-2 sm:py-2.5 text-sm sm:text-base text-slate-800 placeholder-slate-400 focus:outline-none focus:border-cyan-400 focus:ring-2 focus:ring-cyan-100 transition-all">
+                               class="w-full bg-white/70 border border-slate-200 rounded-xl px-3 py-2 sm:py-2.5 text-sm sm:text-base text-slate-800 placeholder-slate-400 focus:outline-none focus:border-blue-400 focus:ring-2 focus:ring-blue-100 transition-all">
                     </div>
                     <div>
                         <label class="block text-xs text-slate-500 mb-1 sm:mb-1.5 font-semibold">員工編號</label>
                         <input type="text" id="f-empid" name="employee_id" placeholder="例：E001"
-                               class="w-full bg-white/70 border border-slate-200 rounded-xl px-3 py-2 sm:py-2.5 text-sm sm:text-base text-slate-800 placeholder-slate-400 focus:outline-none focus:border-cyan-400 focus:ring-2 focus:ring-cyan-100 transition-all disabled:opacity-40 disabled:bg-slate-100">
+                               class="w-full bg-white/70 border border-slate-200 rounded-xl px-3 py-2 sm:py-2.5 text-sm sm:text-base text-slate-800 placeholder-slate-400 focus:outline-none focus:border-blue-400 focus:ring-2 focus:ring-blue-100 transition-all disabled:opacity-40 disabled:bg-slate-100">
                     </div>
                     <div>
                         <label class="block text-xs text-slate-500 mb-1 sm:mb-1.5 font-semibold">職位</label>
                         <input type="text" id="f-role" name="role" placeholder="例：研究員"
-                               class="w-full bg-white/70 border border-slate-200 rounded-xl px-3 py-2 sm:py-2.5 text-sm sm:text-base text-slate-800 placeholder-slate-400 focus:outline-none focus:border-cyan-400 focus:ring-2 focus:ring-cyan-100 transition-all">
+                               class="w-full bg-white/70 border border-slate-200 rounded-xl px-3 py-2 sm:py-2.5 text-sm sm:text-base text-slate-800 placeholder-slate-400 focus:outline-none focus:border-blue-400 focus:ring-2 focus:ring-blue-100 transition-all">
                     </div>
                     <div class="grid grid-cols-2 gap-2 sm:gap-3">
                         <div>
                             <label class="block text-xs text-slate-500 mb-1 sm:mb-1.5 font-semibold">進入時間</label>
                             <input type="time" id="f-start" name="access_start" value="08:00"
-                                   class="w-full bg-white/70 border border-slate-200 rounded-xl px-3 py-2 sm:py-2.5 text-sm sm:text-base text-slate-800 focus:outline-none focus:border-cyan-400 focus:ring-2 focus:ring-cyan-100 transition-all">
+                                   class="w-full bg-white/70 border border-slate-200 rounded-xl px-3 py-2 sm:py-2.5 text-sm sm:text-base text-slate-800 focus:outline-none focus:border-blue-400 focus:ring-2 focus:ring-blue-100 transition-all">
                         </div>
                         <div>
                             <label class="block text-xs text-slate-500 mb-1 sm:mb-1.5 font-semibold">離開時間</label>
                             <input type="time" id="f-end" name="access_end" value="17:00"
-                                   class="w-full bg-white/70 border border-slate-200 rounded-xl px-3 py-2 sm:py-2.5 text-sm sm:text-base text-slate-800 focus:outline-none focus:border-cyan-400 focus:ring-2 focus:ring-cyan-100 transition-all">
+                                   class="w-full bg-white/70 border border-slate-200 rounded-xl px-3 py-2 sm:py-2.5 text-sm sm:text-base text-slate-800 focus:outline-none focus:border-blue-400 focus:ring-2 focus:ring-blue-100 transition-all">
                         </div>
                     </div>
                 </div>
 
                 <p id="form-err" class="text-red-500 text-sm mt-3 hidden bg-red-50 border border-red-200 rounded-xl px-3 py-2"></p>
+                </div>
 
-                <div class="flex gap-2 sm:gap-3 mt-4 sm:mt-6">
+                <div class="modal-foot flex gap-2 sm:gap-3 shrink-0 px-4 sm:px-6 pt-3 sm:pt-4 pb-4 sm:pb-6">
                     <button type="button" onclick="closeModal()"
                             class="flex-1 bg-slate-100 hover:bg-slate-200 text-slate-600 font-semibold py-2.5 rounded-xl transition-colors text-xs sm:text-sm">
                         取消
                     </button>
                     <button type="submit" id="submit-btn"
-                            class="flex-1 bg-cyan-600 hover:bg-cyan-700 text-white font-semibold py-2.5 rounded-xl transition-colors text-xs sm:text-sm shadow-sm">
+                            class="flex-1 bg-blue-600 hover:bg-blue-700 text-white font-semibold py-2.5 rounded-xl transition-colors text-xs sm:text-sm shadow-sm">
                         確認儲存
                     </button>
                 </div>
@@ -385,8 +679,8 @@
     </div>
 
     <!-- ─── Delete Confirm Modal ─── -->
-    <div id="del-modal" class="fixed inset-0 modal-overlay hidden z-50 flex items-start sm:items-center justify-center overflow-y-auto">
-        <div class="glass-card w-full max-w-sm text-center m-2 sm:m-4 p-4 sm:p-6 fade-in modal-content rounded-xl sm:rounded-[1.5rem]">
+    <div id="del-modal" class="fixed inset-0 modal-overlay hidden z-[70] flex justify-center overflow-y-auto p-2 sm:p-4">
+        <div class="glass-card w-full max-w-sm text-center my-auto p-4 sm:p-6 fade-in modal-content rounded-xl sm:rounded-[1.5rem]">
             <div class="w-12 h-12 sm:w-14 sm:h-14 bg-red-100 rounded-full flex items-center justify-center mx-auto mb-3 sm:mb-4">
                 <i class="fas fa-trash text-red-500 text-lg sm:text-xl"></i>
             </div>
@@ -407,6 +701,25 @@
             </div>
         </div>
     </div>
+
+
+    <script>
+        // --- 側邊選單（< 1024 px 為抽屜）、時鐘（與首頁相同）---
+        function toggleNav(open) {
+            const sb = document.getElementById('sidebar'), bd = document.getElementById('nav-backdrop');
+            if (!sb || !bd) return;
+            sb.classList.toggle('open', open);
+            bd.classList.toggle('hidden', !open);
+        }
+        document.addEventListener('keydown', e => { if (e.key === 'Escape') toggleNav(false); });
+        window.addEventListener('resize', () => { if (window.innerWidth >= 1024) toggleNav(false); });
+        (function shellClock() {
+            const now = new Date(), d = document.getElementById('clock-date'), t = document.getElementById('clock-time');
+            if (d) d.innerText = now.toLocaleDateString('zh-TW', { year: 'numeric', month: 'long', day: 'numeric', weekday: 'short' });
+            if (t) t.innerText = now.toLocaleTimeString('zh-TW', { hour12: false });
+            setTimeout(shellClock, 1005 - now.getMilliseconds());
+        })();
+    </script>
 
     <script>
         let allPersonnel  = [];
@@ -445,25 +758,25 @@
                     ? `<div class="relative inline-block">
                          <img src="/api/personnel/${p.id}/photo?t=${Date.now()}"
                               class="w-10 h-10 rounded-full object-cover border-2 border-white shadow-sm"
-                              onerror="this.replaceWith(initialsEl('${p.name}'))">
-                         ${photoCount > 1 ? `<span class="absolute -bottom-1 -right-1 bg-cyan-600 text-white text-[9px] rounded-full w-4 h-4 flex items-center justify-center font-bold shadow">${photoCount}</span>` : ''}
+                              data-name="${escHtml(p.name)}" onerror="this.replaceWith(initialsEl(this.dataset.name))">
+                         ${photoCount > 1 ? `<span class="absolute -bottom-1 -right-1 bg-blue-600 text-white text-[11px] rounded-full w-[18px] h-[18px] flex items-center justify-center font-bold shadow">${photoCount}</span>` : ''}
                        </div>`
                     : initialsEl(p.name).outerHTML;
 
                 const badge = p.is_active
                     ? `<span class="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-green-100 border border-green-200 text-green-700">✓ 啟用</span>`
-                    : `<span class="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-red-100 border border-red-200 text-red-600">✗ 停用</span>`;
+                    : `<span class="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-red-100 border border-red-200 text-red-700">✗ 停用</span>`;
 
-                return `<tr class="border-t border-slate-100 hover:bg-cyan-50/40 transition-colors"
-                            data-search="${p.name.toLowerCase()} ${(p.employee_id||'').toLowerCase()}">
+                return `<tr class="border-t border-slate-100 hover:bg-blue-50/40 transition-colors"
+                            data-search="${escHtml(p.name.toLowerCase() + ' ' + (p.employee_id || '').toLowerCase())}">
                     <td class="px-3 sm:px-5 py-3">${avatar}</td>
                     <td class="px-3 sm:px-5 py-3 font-semibold text-slate-800 text-xs sm:text-sm">${escHtml(p.name)}</td>
                     <td class="px-3 sm:px-5 py-3 text-slate-500 hidden sm:table-cell">${escHtml(p.employee_id || '—')}</td>
                     <td class="px-3 sm:px-5 py-3 text-slate-600 hidden sm:table-cell">${escHtml(p.role || '—')}</td>
                     <td class="px-3 sm:px-5 py-3 text-slate-600 hidden md:table-cell">
                         <span class="flex items-center gap-1.5">
-                            <i class="fas fa-clock text-cyan-500 text-xs"></i>
-                            ${p.access_start} – ${p.access_end}
+                            <i class="fas fa-clock text-blue-500 text-xs"></i>
+                            ${escHtml(p.access_start)} – ${escHtml(p.access_end)}
                         </span>
                     </td>
                     <td class="px-3 sm:px-5 py-3 text-center">${badge}</td>
@@ -477,7 +790,7 @@
                                     class="p-1.5 sm:p-2 rounded-lg hover:bg-amber-100 text-amber-500 hover:text-amber-700 transition-colors">
                                 <i class="fas fa-${p.is_active ? 'ban' : 'circle-check'} text-xs"></i>
                             </button>
-                            <button onclick="openDelModal(${p.id}, '${escHtml(p.name)}')" title="刪除"
+                            <button onclick="openDelModal(${p.id})" title="刪除"
                                     class="p-1.5 sm:p-2 rounded-lg hover:bg-red-100 text-red-400 hover:text-red-600 transition-colors">
                                 <i class="fas fa-trash text-xs"></i>
                             </button>
@@ -530,7 +843,7 @@
                 const cam = f.name.split('_')[0];
                 return `<div class="relative w-16 h-16 sm:w-20 sm:h-20">
                     <img src="${url}" class="w-16 h-16 sm:w-20 sm:h-20 rounded-xl object-cover border-2 border-white shadow-sm">
-                    <span class="absolute bottom-0 left-0 right-0 text-[9px] sm:text-[10px] text-white font-bold text-center bg-black/50 rounded-b-xl py-0.5">${cam}</span>
+                    <span class="absolute bottom-0 left-0 right-0 text-[9px] sm:text-[10px] text-white font-bold text-center bg-black/50 rounded-b-xl py-0.5">${escHtml(cam)}</span>
                     <button type="button" onclick="removeNewPhoto(${i})"
                             class="absolute -top-1.5 -right-1.5 w-4 h-4 sm:w-5 sm:h-5 bg-red-500 hover:bg-red-600 rounded-full text-white text-xs flex items-center justify-center leading-none transition-colors shadow">
                         &times;
@@ -583,6 +896,7 @@
             document.getElementById('new-photos-section').classList.add('hidden');
             document.getElementById('existing-photos-section').classList.add('hidden');
             document.getElementById('existing-photos-grid').innerHTML = '';
+            document.querySelector('#modal .modal-body').scrollTop = 0;   // each open starts at the top
         }
 
         function openAddModal() {
@@ -655,9 +969,12 @@
             if (res.ok) loadPersonnel();
         }
 
-        function openDelModal(id, name) {
+        function openDelModal(id) {
+            // the name comes from the loaded list, not from the onclick text: escHtml'd "'" becomes ' again
+            // inside an HTML attribute and could close the JS string (XSS through a personnel name)
+            const p = allPersonnel.find(x => x.id === id);
             delTargetId = id;
-            document.getElementById('del-name').textContent = name;
+            document.getElementById('del-name').textContent = p ? p.name : '';
             document.getElementById('del-modal').classList.remove('hidden');
             document.body.style.overflow = 'hidden';
         }
@@ -680,12 +997,16 @@
         function hideErr() { document.getElementById('form-err').classList.add('hidden'); }
 
         // ── Pose-guided capture ──────────────────────────────
+        // Texts are from the PERSON's point of view (fixed 2026-11-18: they were all reversed). The keys keep their
+        // old names, but what each one tests is: yaw < 0 = the person turned to THEIR RIGHT (camera image not
+        // mirrored: nose toward the image's left), pitch > 0 = head tilted UP (InsightFace signs, checked on 50
+        // enrollment photos with the 2D landmarks). The order of the steps and isPoseOk are unchanged.
         const POSE_STEPS = [
             { key: 'front', icon: '😐', label: '正面',   hint: '直視鏡頭，頭部保持正面' },
-            { key: 'left',  icon: '◀',  label: '向左轉', hint: '頭部向左轉約 15°' },
-            { key: 'right', icon: '▶',  label: '向右轉', hint: '頭部向右轉約 15°' },
-            { key: 'down',  icon: '🔽', label: '低頭',   hint: '稍微向下看' },
-            { key: 'up',    icon: '🔼', label: '抬頭',   hint: '稍微向上看' },
+            { key: 'left',  icon: '▶',  label: '向右轉', hint: '頭部向右轉約 15°' },
+            { key: 'right', icon: '◀',  label: '向左轉', hint: '頭部向左轉約 15°' },
+            { key: 'down',  icon: '🔼', label: '抬頭',   hint: '稍微向上看' },
+            { key: 'up',    icon: '🔽', label: '低頭',   hint: '稍微向下看' },
         ];
         let poseStep    = 0;
         let previewCam  = null;
@@ -708,25 +1029,25 @@
             if (!pose || (!pose.yaw && !pose.pitch)) return null;
             const { yaw = 0, pitch = 0 } = pose;
             switch (key) {
-                case 'front':
-                    if (Math.abs(yaw) >= 15) return yaw < 0 ? '請向右轉回正面' : '請向左轉回正面';
-                    if (Math.abs(pitch) >= 12) return pitch > 0 ? '請抬頭回正面' : '請低頭回正面';
+                case 'front':          // yaw < 0 = turned to their right → back = turn left; pitch > 0 = head up → back = down
+                    if (Math.abs(yaw) >= 15) return yaw < 0 ? '請向左轉回正面' : '請向右轉回正面';
+                    if (Math.abs(pitch) >= 12) return pitch > 0 ? '請低頭回正面' : '請抬頭回正面';
                     return null;
-                case 'left':
-                    if (yaw >= -12) return '請向左轉頭';
+                case 'left':           // passes on yaw < -12 = the person turned to their RIGHT
+                    if (yaw >= -12) return '請向右轉頭';
                     if (yaw <= -45) return '轉太多，請稍微轉回';
                     return null;
-                case 'right':
-                    if (yaw <= 12) return '請向右轉頭';
+                case 'right':          // passes on yaw > 12 = the person turned to their LEFT
+                    if (yaw <= 12) return '請向左轉頭';
                     if (yaw >= 45) return '轉太多，請稍微轉回';
                     return null;
-                case 'down':
-                    if (pitch <= 10) return '請稍微低頭';
-                    if (Math.abs(yaw) > 25) return '請轉回正面並低頭';
-                    return null;
-                case 'up':
-                    if (pitch >= -10) return '請稍微抬頭';
+                case 'down':           // passes on pitch > 10 = head tilted UP
+                    if (pitch <= 10) return '請稍微抬頭';
                     if (Math.abs(yaw) > 25) return '請轉回正面並抬頭';
+                    return null;
+                case 'up':             // passes on pitch < -10 = head tilted DOWN
+                    if (pitch >= -10) return '請稍微低頭';
+                    if (Math.abs(yaw) > 25) return '請轉回正面並低頭';
                     return null;
             }
             return null;
@@ -740,7 +1061,7 @@
             document.getElementById('pose-step-hint').textContent  = s.hint;
             document.getElementById('pose-progress-bar').innerHTML = POSE_STEPS.map((p, i) =>
                 `<div class="flex-1 h-2 rounded-full transition-colors ${
-                    i < poseStep ? 'bg-green-400' : i === poseStep ? 'bg-cyan-500' : 'bg-slate-200'
+                    i < poseStep ? 'bg-green-400' : i === poseStep ? 'bg-blue-500' : 'bg-slate-200'
                 }"></div>`
             ).join('');
         }
@@ -748,13 +1069,13 @@
         function openCapturePreview(cam) {
             previewCam = cam;
             poseStep   = 0;
-            const labels = {yolo: '攝影機 1', cam1: '攝影機 2', cam2: '攝影機 3', cam3: '攝影機 4'};
+            const labels = {yolo: '攝影機 1', cam1: '攝影機 2', cam2: '攝影機 3', cam3: '攝影機 4', cam4: '攝影機 5'};
             document.getElementById('preview-cam-label').textContent = labels[cam] || cam;
             document.getElementById('preview-guide-img').src = '';
             document.getElementById('preview-loading').classList.remove('hidden');
             document.getElementById('preview-capture-btn').disabled = true;
             document.getElementById('preview-capture-btn').className =
-                'flex-1 bg-cyan-600/40 text-white font-semibold py-2.5 rounded-xl transition-colors text-xs sm:text-sm';
+                'flex-1 bg-blue-600/40 text-white font-semibold py-2.5 rounded-xl transition-colors text-xs sm:text-sm';
             document.getElementById('preview-status').innerHTML =
                 '<span class="text-slate-400">分析中...</span>';
             updatePoseUI();
@@ -800,11 +1121,11 @@
                 else if (poseMsg)     msg = poseMsg;
                 else                  msg = `${POSE_STEPS[poseStep].label} ✓ 準備就緒，請拍照`;
 
-                status.innerHTML = `<span class="${ready ? 'text-green-600 font-semibold' : 'text-amber-600'}">${msg}</span>`;
+                status.innerHTML = `<span class="${ready ? 'text-green-600 font-semibold' : 'text-amber-600'}">${escHtml(msg)}</span>`;
                 btn.disabled = !ready;
                 btn.className = ready
-                    ? 'flex-1 bg-cyan-600 hover:bg-cyan-700 text-white font-semibold py-2.5 rounded-xl transition-colors text-xs sm:text-sm shadow-sm cursor-pointer'
-                    : 'flex-1 bg-cyan-600/40 text-white font-semibold py-2.5 rounded-xl transition-colors text-xs sm:text-sm';
+                    ? 'flex-1 bg-blue-600 hover:bg-blue-700 text-white font-semibold py-2.5 rounded-xl transition-colors text-xs sm:text-sm shadow-sm cursor-pointer'
+                    : 'flex-1 bg-blue-600/40 text-white font-semibold py-2.5 rounded-xl transition-colors text-xs sm:text-sm';
             } catch {}
         }
 
@@ -835,7 +1156,7 @@
                 poseStep++;
                 updatePoseUI();
                 captureBtn.disabled = true;
-                captureBtn.className = 'flex-1 bg-cyan-600/40 text-white font-semibold py-2.5 rounded-xl transition-colors text-xs sm:text-sm';
+                captureBtn.className = 'flex-1 bg-blue-600/40 text-white font-semibold py-2.5 rounded-xl transition-colors text-xs sm:text-sm';
                 captureBtn.innerHTML = '拍照';
                 document.getElementById('preview-status').innerHTML =
                     `<span class="text-slate-400">請調整為「${POSE_STEPS[poseStep].label}」姿勢</span>`;
@@ -856,7 +1177,7 @@
 
         function initialsEl(name) {
             const div = document.createElement('div');
-            div.className = 'w-10 h-10 rounded-full bg-cyan-100 flex items-center justify-center text-cyan-700 font-bold text-sm border-2 border-white shadow-sm';
+            div.className = 'w-10 h-10 rounded-full bg-blue-100 flex items-center justify-center text-blue-700 font-bold text-sm border-2 border-white shadow-sm';
             div.textContent = (name || '?').charAt(0);
             return div;
         }

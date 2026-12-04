@@ -64,14 +64,14 @@
 PROJECT-2026-main/
 │
 ├── app.py                          # Flask backend หลัก (API + logic ทั้งหมด)
-├── detection/                      # โมดูลตรวจจับ (Python package)
+├── requirements.txt                # Python dependencies (ย้ายมาจาก detection/ 2026-10-27)
+├── detection/                     # โมดูลตรวจจับ (Python package)
 │   ├── __init__.py                 # export MIN_CONFIDENCE จาก config
 │   ├── config.py                   # ค่า config กลาง (Telegram token, thresholds)
 │   ├── camera_utils.py             # จัดการกล้อง USB (calibration indices)
 │   ├── face_utils.py               # Face recognition (ArcFace embeddings)
 │   ├── log_utils.py                # ฟังก์ชัน log (dprint, iprint)
 │   ├── mode1.py                    # standalone mode (รันเฉพาะ YOLO detection)
-│   ├── requirements.txt            # Python dependencies
 │   └── captures/                   # รูปภาพ capture (auto-generated)
 │       ├── cam2_*.jpg              # CAM2 snapshots
 │       ├── detection_*.jpg         # YOLO detection captures
@@ -334,10 +334,7 @@ Token/Config ใน detection/config.py
 
   Dashboard:
     GET  /                          → serves index.html
-    GET  /api/detection-stats       → person count, daily total
     GET  /api/room/status           → occupants list
-    GET  /api/occupancy             → event-based occupancy
-    GET  /api/room/events?limit=N   → ENTER/EXIT logs
     GET  /api/room/history?page=&search=&date_*=&per_page=
     GET  /api/face/latest           → current face detection + capture URL
     GET  /api/face-photo/<folder>   → serve face photo
@@ -355,9 +352,11 @@ Token/Config ใน detection/config.py
     GET  /api/face/latest/capture/exit
 
   Sensor:
-    GET  /api/sensor-data
-    GET  /api/sensor-data/tank/<id>
-    GET  /api/sensor-history/<hours>
+    GET  /api/sensor-data/tank/<id>                 → ค่าล่าสุดของบ่อ
+    GET  /api/sensor-history/tank/<id>/<hours>      → กราฟ (เฉลี่ยเป็นช่วง ไม่เกิน 720 จุด)
+    (ลบ 2026-10-27: /api/sensor-data, /api/sensor-history/<hours> — อ่านตาราง sensordata ที่ไม่มีจริง;
+     /api/detection-stats, /api/occupancy, /api/room/events, /api/detection-history,
+     /api/send-trend-alert — ไม่มีหน้าไหนเรียกใช้)
 
   Personnel Management:
     GET    /personnel               → serves personnel.html
@@ -371,7 +370,6 @@ Token/Config ใน detection/config.py
 
   Telegram:
     POST /api/send-fault-alert
-    POST /api/send-trend-alert
     POST /api/send-sensor-message
 
 
@@ -467,10 +465,11 @@ Token/Config ใน detection/config.py
     - Sensor Data → ค่า sensor ถังปลา
 
   JavaScript (fetch API ทุก 2-5 วินาที):
-    /api/occupancy           : อัปเดต occupants list
-    /api/face/latest         : อัปเดต face detection
-    /api/detection-stats     : อัปเดตสถิติ
-    /api/room/events?limit=5 : อัปเดต timeline
+    /api/room/status            : อัปเดต occupants list
+    /api/face/latest            : อัปเดต face detection
+    /api/room/history           : อัปเดต timeline
+    /api/cameras/status         : กล้อง 2–4 ออนไลน์ไหม
+    /api/sensor-data/tank/<id>  : ค่าบ่อปลา
 
 5.3 personnel.html
 --------------------------------------------------

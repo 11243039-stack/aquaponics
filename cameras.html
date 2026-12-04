@@ -1,0 +1,732 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><rect width='64' height='64' rx='14' fill='%2313213C'/><svg x='14' y='7' width='36' height='50' viewBox='20 22 160 238' fill='none' stroke='%23C9A55C' stroke-width='14' stroke-linecap='round' stroke-linejoin='round'><path d='M28 252 V102 A72 72 0 0 1 172 102 V252 Z'/><path d='M36 168 q8 -6 16 0 t16 0 t16 0 t16 0 t16 0 t16 0 t16 0 t16 0'/><path d='M100 168 V94'/><path d='M100 146 C92 129 78 117 62 114 C67 131 82 144 100 146 Z'/><path d='M100 124 C108 107 122 95 138 92 C133 109 118 122 100 124 Z'/><path d='M100 94 C91 84 91 72 100 62 C109 72 109 84 100 94 Z'/><path d='M72 212 C84 196 112 194 132 212 C112 230 84 228 72 212 Z'/><path d='M72 212 L58 200 Q63 212 58 224 Z'/></svg></svg>">
+    <title>攝影機設定 - AQUATIC</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700;900&family=Josefin+Sans:wght@600&display=swap">
+    <style>
+        /* 攝影機設定 page (2026-12-04): the history page's frame (sidebar, header, tokens) + its own rules below. */
+        :root {
+            --bg: oklch(96.5% .015 220);
+            --fg: oklch(24% .05 250);
+            --muted: oklch(50% .04 245);
+            --line: oklch(91% .02 230);
+            --primary: oklch(52% .16 250);
+            --secondary: oklch(94% .03 230);
+            --secondary-fg: oklch(30% .08 250);
+            --accent: oklch(93% .06 160);
+            --accent-fg: oklch(45% .13 160);
+            --success: oklch(65% .16 155);
+            --warn-soft: oklch(96% .05 85);
+            --warn-fg: oklch(52% .13 60);
+            --danger: oklch(58% .22 27);
+            --danger-soft: oklch(95% .04 20);
+            --danger-fg: oklch(49% .19 27);
+            --shadow-card: 0 8px 30px -12px oklch(40% .1 240 / .18);
+            --sidebar-w: 224px;
+        }
+        body {
+            font-family: 'Noto Sans TC', 'Microsoft JhengHei', 'PingFang TC', system-ui, sans-serif;
+            color: var(--fg); margin: 0; min-height: 100vh; overflow-x: hidden;
+            background:
+                radial-gradient(ellipse at 80% 0%, oklch(90% .06 160 / .6), transparent 50%),
+                radial-gradient(ellipse at 20% 100%, oklch(90% .05 220), transparent 60%),
+                var(--bg);
+        }
+        .t-muted { color: var(--muted); }
+        .t-primary { color: var(--primary); }
+        .sep { border-color: var(--line); }
+        /* logo A (2026-11-28): arch mark in the text colour (white on the blue sidebar), no tile + spaced wordmark */ .brand-mark { flex-shrink: 0; margin-right: 6px; color: inherit; display: block; } .brand-mark svg { width: 37px; height: 55px; display: block; } .brand-word { font-family: 'Josefin Sans', 'Noto Sans TC', system-ui, sans-serif; font-size: 21px; font-weight: 600; letter-spacing: .16em; text-transform: uppercase; line-height: 1.15; }
+        .panel {
+            position: relative; background: oklch(100% 0 0 / .85); border: 1px solid var(--line); border-radius: 20px;
+            box-shadow: var(--shadow-card); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
+        }
+        .item { background: #fff; border-radius: 14px; box-shadow: var(--shadow-card); }
+        .p-title { font-size: 18px; font-weight: 700; }
+        .h-ic { width: 24px; height: 24px; flex-shrink: 0; color: var(--primary); }
+        .link-more { display: inline-flex; align-items: center; gap: 4px; padding: 6px 0; font-size: 14px; color: var(--primary); text-decoration: none; white-space: nowrap; }
+        .link-more:hover { text-decoration: underline; }
+        .link-more svg { width: 16px; height: 16px; }
+        .title-ic { width: 60px; height: 60px; border-radius: 16px; display: grid; place-items: center; flex-shrink: 0; background: #fff; color: var(--primary); box-shadow: var(--shadow-card); }
+        .title-ic svg { width: 32px; height: 32px; }
+        .pill { display: inline-flex; align-items: center; gap: 6px; padding: 2px 10px; border-radius: 999px; font-size: 12px; font-weight: 700; white-space: nowrap; }
+        .pill::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: currentColor; flex-shrink: 0; }
+        .pill.ok { background: var(--accent); color: var(--accent-fg); }
+        .pill.ok::before { background: var(--success); }
+        .pill.warn { background: var(--warn-soft); color: var(--warn-fg); }
+        .pill.bad { background: var(--danger-soft); color: var(--danger-fg); }
+        .pill.off { background: var(--secondary); color: var(--muted); }
+        .pill.plain::before { display: none; }
+        /* ── sidebar (a drawer below 1024 px) ── */
+        .sidebar {
+            position: fixed; inset: 0 auto 0 0; width: var(--sidebar-w); z-index: 60; display: flex; flex-direction: column;
+            background: linear-gradient(180deg, oklch(36% .13 255), oklch(41% .12 240) 55%, oklch(47% .1 218));
+            color: oklch(97% .01 230); transition: transform .2s ease;
+        }
+        .nav-item {
+            display: flex; align-items: center; gap: 14px; padding: 12px 16px; border-radius: 12px;
+            color: inherit; font-size: 14px; font-weight: 500; text-decoration: none; transition: background .15s;
+        }
+        .nav-item:hover { background: oklch(45% .12 245); }
+        .nav-item.active { background: linear-gradient(90deg, oklch(48% .12 225), oklch(53% .11 205)); color: #fff; font-weight: 700; box-shadow: var(--shadow-card); }
+        .nav-item svg { width: 20px; height: 20px; flex-shrink: 0; }
+        .nav-sep { height: 1px; margin: 10px 8px; background: oklch(100% 0 0 / .14); }
+        .backdrop { position: fixed; inset: 0; z-index: 55; background: oklch(24% .05 250 / .35); }
+        .main-col { min-height: 100vh; }
+        .icon-btn {
+            width: 32px; height: 32px; display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0;
+            border-radius: 9px; color: var(--muted); transition: background .15s, color .15s;
+        }
+        .icon-btn:hover { background: oklch(52% .16 250 / .08); color: var(--fg); }
+        .icon-btn svg { width: 18px; height: 18px; }
+        @media (max-width: 767.98px) { .icon-btn { width: 40px; height: 40px; } }
+        @media (min-width: 1024px) {
+            .main-col { margin-left: var(--sidebar-w); }
+            .menu-btn, .backdrop { display: none !important; }
+        }
+        @media (max-width: 1023.98px) {
+            .sidebar { transform: translateX(-100%); }
+            .sidebar.open { transform: translateX(0); box-shadow: 0 12px 40px oklch(24% .05 250 / .35); }
+        }
+        @media (prefers-reduced-motion: reduce) { .sidebar { transition: none; } }
+        /* 攝影機設定 page (2026-12-04). Colours only through the shared tokens, so the THEME block's dark mode needs no
+           new lines; the one page-own token is --on-primary (as on the 進出測試 page). */
+        :root { --on-primary: #fff; }
+        html[data-theme="dark"] { --on-primary: oklch(24% .05 250); }
+        .card-s { background: var(--surface, #fff); border: 1px solid var(--line); border-radius: 16px; }
+        .chip { display: inline-flex; align-items: center; gap: 4px; padding: 2px 10px; border-radius: 999px; font-size: 13px;
+                font-weight: 600; background: var(--secondary); color: var(--secondary-fg); white-space: nowrap; }
+        .chip.in { background: var(--accent); color: var(--accent-fg); }
+        .chip.out { background: var(--warn-soft); color: var(--warn-fg); }
+        .chip.bad { background: var(--danger-soft); color: var(--danger-fg); }
+        .box { padding: 12px 14px; border-radius: 14px; font-size: 15px; line-height: 1.6; }
+        .box.ok { background: var(--accent); color: var(--accent-fg); }
+        .box.warn { background: var(--warn-soft); color: var(--warn-fg); }
+        .box.bad { background: var(--danger-soft); color: var(--danger-fg); }
+        .box.info { background: var(--secondary); color: var(--secondary-fg); }
+        .box b { font-weight: 800; }
+        .field { width: 100%; min-height: 48px; padding: 8px 12px; border-radius: 12px; border: 1px solid var(--line);
+                 background: var(--surface, #fff); color: var(--fg); font-size: 16px; }
+        .field:focus { outline: 3px solid var(--primary); outline-offset: 1px; }
+        .field.dup { border-color: var(--danger); box-shadow: inset 0 0 0 2px var(--danger); }
+        .btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 44px; padding: 8px 18px;
+               border-radius: 12px; font-size: 16px; font-weight: 700; text-decoration: none; cursor: pointer; white-space: nowrap; }
+        .btn svg { width: 18px; height: 18px; flex-shrink: 0; }
+        .btn-primary { background: var(--primary); color: var(--on-primary); }
+        .btn-ghost { background: var(--secondary); color: var(--secondary-fg); }
+        .btn-big { min-height: 52px; padding: 10px 28px; font-size: 18px; border-radius: 14px; }
+        .btn:disabled { opacity: .45; cursor: not-allowed; }
+        .btn:focus-visible { outline: 3px solid var(--primary); outline-offset: 2px; }
+        .empty { padding: 24px 12px; text-align: center; font-size: 16px; color: var(--muted); }
+
+        /* the plugged-in cameras A, B, C … with what each one sees now */
+        .lens-grid { display: grid; gap: 12px; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); }
+        .lens { padding: 10px; }
+        .lens-top { display: flex; align-items: center; gap: 10px; margin-bottom: 8px; }
+        .letter { display: inline-grid; place-items: center; width: 40px; height: 40px; border-radius: 12px; flex-shrink: 0;
+                  font-size: 22px; font-weight: 900; background: var(--primary); color: var(--on-primary); }
+        .letter.sm { width: 30px; height: 30px; font-size: 17px; border-radius: 9px; }
+        .lens-name { font-size: 15px; font-weight: 700; line-height: 1.3; }
+        .lens-id { font-size: 13px; color: var(--muted); font-variant-numeric: tabular-nums; word-break: break-all; }
+        .shot { position: relative; aspect-ratio: 4 / 3; border-radius: 12px; overflow: hidden; background: var(--secondary); }
+        .shot img { width: 100%; height: 100%; object-fit: cover; display: block; }
+        .shot .none { position: absolute; inset: 0; display: grid; place-items: center; padding: 12px; text-align: center;
+                      font-size: 14px; color: var(--muted); }
+        .lens-now { margin-top: 8px; font-size: 14px; }
+
+        /* one row per position */
+        .pos { display: grid; gap: 12px 18px; padding: 14px; grid-template-columns: minmax(0, 1fr); }
+        @media (min-width: 900px) { .pos { grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr) 220px; align-items: start; } }
+        .pos.changed { box-shadow: inset 0 0 0 2px var(--primary); }
+        .pos-title { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+        .pos-name { font-size: 21px; font-weight: 900; }
+        .pos-place { margin-top: 4px; font-size: 16px; font-weight: 600; }
+        .pos-job { font-size: 15px; color: var(--muted); }
+        .set-chips { margin-top: 8px; display: flex; flex-wrap: wrap; gap: 6px; }
+        .set-note { margin-top: 4px; font-size: 13px; color: var(--muted); }
+        .pick-lbl { display: block; font-size: 15px; font-weight: 700; margin-bottom: 6px; }
+        .pick-help { margin-top: 6px; font-size: 14px; line-height: 1.5; }
+        .pick-help.bad { color: var(--danger-fg); font-weight: 700; }
+
+        /* confirm dialog */
+        .dlg-back { position: fixed; inset: 0; z-index: 70; background: rgb(0 0 0 / .45); display: grid; place-items: center; padding: 16px; }
+        .dlg { width: min(720px, 100%); max-height: calc(100vh - 32px); overflow-y: auto; padding: 20px; border-radius: 20px;
+               background: var(--surface, #fff); color: var(--fg); box-shadow: 0 20px 60px rgb(0 0 0 / .3); }
+        .dlg h3 { font-size: 22px; font-weight: 900; }
+        .chg { display: grid; grid-template-columns: auto minmax(0, 1fr) auto minmax(0, 1fr); gap: 8px 10px; align-items: center;
+               padding: 10px 0; border-bottom: 1px solid var(--line); font-size: 15px; }
+        .chg:last-child { border-bottom: 0; }
+        .chg .arrow { font-weight: 900; color: var(--primary); }
+        .chg .shot { width: 100%; max-width: 160px; }
+        .chg-pos { font-size: 17px; font-weight: 900; white-space: nowrap; }
+        @media (max-width: 599.98px) { .chg { grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); } .chg-pos { grid-column: 1 / -1; } }
+        /* long camera names never widen the page (a <select> is as wide as its longest option otherwise) */
+        .pos > div, .lens, .chg > div { min-width: 0; }
+        select.field { max-width: 100%; text-overflow: ellipsis; }
+        #pending, #msg { overflow-wrap: anywhere; }
+        @media (max-width: 899.98px) { .pos > div:last-child { max-width: 280px; } }
+        #positions { grid-template-columns: minmax(0, 1fr); }
+    </style>
+    <!-- THEME:BEGIN — light / dark mode (2026-11-17). The SAME block sits in all 6 pages (index, tank, personnel,
+         history, login, register): change one, copy it to the others. Light = each page's own colours, untouched;
+         dark = only the overrides below (html[data-theme="dark"] …). The choice is kept per browser in
+         localStorage 'aq-theme' and set before the page is drawn, so there is no light flash. -->
+    <script>
+        (function () {
+            var t = null;
+            try { t = localStorage.getItem('aq-theme'); } catch (e) {}
+            document.documentElement.setAttribute('data-theme', t === 'dark' ? 'dark' : 'light');
+        })();
+        function syncThemeButtons() {
+            var dark = document.documentElement.getAttribute('data-theme') === 'dark';
+            document.querySelectorAll('.theme-toggle').forEach(function (b) {
+                b.setAttribute('aria-pressed', dark ? 'true' : 'false');
+                b.title = dark ? '切換為淺色模式' : '切換為深色模式';
+            });
+        }
+        function toggleTheme() {
+            var dark = document.documentElement.getAttribute('data-theme') !== 'dark';
+            document.documentElement.setAttribute('data-theme', dark ? 'dark' : 'light');
+            try { localStorage.setItem('aq-theme', dark ? 'dark' : 'light'); } catch (e) {}
+            syncThemeButtons();
+        }
+        document.addEventListener('DOMContentLoaded', syncThemeButtons);
+        // another open page of this site switched → follow it
+        window.addEventListener('storage', function (e) {
+            if (e.key !== 'aq-theme') return;
+            document.documentElement.setAttribute('data-theme', e.newValue === 'dark' ? 'dark' : 'light');
+            syncThemeButtons();
+        });
+    </script>
+    <style>
+        :root { --surface: #fff; --surface-2: oklch(98.6% .008 230); --surface-3: oklch(96% .012 235); }
+        .theme-toggle.icon-btn { margin-block: -6px; }      /* header button: the header keeps its 20-px text height */
+        @media (max-width: 767.98px) { .theme-toggle.icon-btn { margin-block: -10px; } }
+        .theme-toggle .ic-sun { display: none; }
+        html[data-theme="dark"] .theme-toggle .ic-sun { display: block; }
+        html[data-theme="dark"] .theme-toggle .ic-moon { display: none; }
+        .theme-fab {                       /* sign-in pages: no header, so a corner button */
+            position: fixed; top: 14px; right: 14px; z-index: 70; width: 40px; height: 40px; border-radius: 12px;
+            display: grid; place-items: center; background: var(--surface); color: var(--muted);
+            border: 1px solid var(--line); box-shadow: var(--shadow-card); cursor: pointer;
+        }
+        .theme-fab:hover { color: var(--fg); }
+        .theme-fab svg { width: 18px; height: 18px; }
+
+        /* ── dark ("dim" grey, 2026-11-17 user: "มืดเกินไป ให้เป็นเทาอ่อนๆ"): tokens ── */
+        html[data-theme="dark"] {
+            color-scheme: dark;
+            --bg: oklch(28.5% .012 255);
+            --fg: oklch(95% .006 250);
+            --muted: oklch(82% .014 250);
+            --line: oklch(46% .015 250);
+            --primary: oklch(82% .09 245);
+            --secondary: oklch(40% .016 250);
+            --secondary-fg: oklch(91% .025 240);
+            --accent: oklch(41% .05 160);
+            --accent-fg: oklch(89% .09 160);
+            --success: oklch(76% .13 155);
+            --warn-soft: oklch(42% .05 75);
+            --warn-fg: oklch(90% .09 80);
+            --danger: oklch(77% .15 25);
+            --danger-soft: oklch(41% .07 25);
+            --danger-fg: oklch(90% .06 25);
+            --shadow-card: 0 8px 24px -12px oklch(0% 0 0 / .45);
+            --surface: oklch(35.5% .013 252);
+            --surface-2: oklch(38.5% .014 252);
+            --surface-3: oklch(42% .015 252);
+        }
+        html[data-theme="dark"] body {
+            background:
+                radial-gradient(ellipse at 80% 0%, oklch(37% .035 180 / .35), transparent 50%),
+                radial-gradient(ellipse at 20% 100%, oklch(35% .03 240 / .5), transparent 60%),
+                var(--bg);
+        }
+
+        /* ── dark: shared frame (sidebar, header, cards) ── */
+        html[data-theme="dark"] .sidebar,
+        html[data-theme="dark"] .auth-brand { background: linear-gradient(180deg, oklch(30% .035 250), oklch(33% .035 238) 55%, oklch(36% .035 222)); }
+        html[data-theme="dark"] .nav-item:hover { background: oklch(40% .04 240); }
+        html[data-theme="dark"] .nav-item.active { background: linear-gradient(90deg, oklch(47% .07 228), oklch(50% .065 210)); }
+        html[data-theme="dark"] .icon-btn:hover { background: oklch(100% 0 0 / .09); }
+        html[data-theme="dark"] .panel { background: oklch(32% .013 252 / .94); }
+        html[data-theme="dark"] .item,
+        html[data-theme="dark"] .glass-card,
+        html[data-theme="dark"] .title-ic,
+        html[data-theme="dark"] .stat-card,
+        html[data-theme="dark"] .metric-card,
+        html[data-theme="dark"] .upd-pill,
+        html[data-theme="dark"] .hist-row,
+        html[data-theme="dark"] .occ-chip,
+        html[data-theme="dark"] .tank-card,
+        html[data-theme="dark"] .tank-ic,
+        html[data-theme="dark"] .sys-pill,
+        html[data-theme="dark"] .cam-btn,
+        html[data-theme="dark"] .input-field { background: var(--surface); }
+        html[data-theme="dark"] .time-btn.active { background: var(--surface-3); box-shadow: none; }
+        html[data-theme="dark"] .btn-page.active { background: oklch(52% .16 250); color: #fff; }
+        html[data-theme="dark"] .error-box { border-color: oklch(57% .1 25); }
+        html[data-theme="dark"] .success-box { border-color: oklch(56% .07 160); }
+
+        /* ── dark: home page ── */
+        html[data-theme="dark"] .sys-pill.warn { border-color: oklch(70% .1 80); }
+        html[data-theme="dark"] .sys-pill.off { border-color: var(--line); }
+        html[data-theme="dark"] .tile:not(.is-main):hover,
+        html[data-theme="dark"] .tile:focus-visible { box-shadow: 0 0 0 2px var(--bg), 0 0 0 4px var(--primary); }
+        html[data-theme="dark"] .hist-dot { background: oklch(58% .015 250); }
+        html[data-theme="dark"] .hist-dot.in { background: var(--success); }
+        html[data-theme="dark"] .tank-head { background: linear-gradient(135deg, oklch(39% .03 215), oklch(38.5% .028 170)); }
+        html[data-theme="dark"] .tank-wave path { fill: var(--surface); }
+        html[data-theme="dark"] .metric { background: var(--surface-2); }
+        html[data-theme="dark"] .amber-gradient { border-color: oklch(60% .08 80) !important; }
+        html[data-theme="dark"] .bg-danger,
+        html[data-theme="dark"] .metric-card.bg-danger { border-color: oklch(60% .12 25) !important; }
+        html[data-theme="dark"] .sensor-fault { background: var(--surface-2) !important; }
+        html[data-theme="dark"] .tile { background: oklch(22% .01 250); box-shadow: inset 0 0 0 1px var(--line); }
+        html[data-theme="dark"] input:not(:checked) + .slider { background-color: oklch(52% .015 250); }
+        html[data-theme="dark"] .rng[data-m="temp"] { --c: oklch(80% .12 55); --c-soft: oklch(43% .05 55); }
+        html[data-theme="dark"] .rng[data-m="ph"] { --c: oklch(82% .09 245); --c-soft: oklch(43% .05 250); }
+        html[data-theme="dark"] .rng[data-m="do"] { --c: oklch(82% .08 205); --c-soft: oklch(42% .045 205); }
+        html[data-theme="dark"] .tube { background: oklch(44% .016 250); }
+        html[data-theme="dark"] #guest-inside-badge { background: oklch(40.5% .05 250) !important; }
+        html[data-theme="dark"] .cmd-card[data-tone="bad"] { border-color: oklch(60% .12 25); }
+        html[data-theme="dark"] .alert-filter.is-active { box-shadow: none; }
+        html[data-theme="dark"] .m-chart .mc-band { fill: oklch(78% .13 155); opacity: .2; }
+        html[data-theme="dark"] .m-chart .mc-empty { fill: var(--muted); }
+        html[data-theme="dark"] .m-chart .mc-ok { --c: oklch(84% .09 245); }
+        html[data-theme="dark"] .m-chart .mc-warn { --c: oklch(87% .11 75); }
+        html[data-theme="dark"] .m-chart .mc-bad { --c: oklch(80% .13 25); }
+        html[data-theme="dark"] .m-chart .mc-off { --c: oklch(72% .015 250); }
+
+        /* ── dark: Tailwind colour classes used in the pages (neutrals → surfaces / text greys; tints → dim tints;
+              solid buttons and badges keep their colour) ── */
+        html[data-theme="dark"] .bg-white,
+        html[data-theme="dark"] .bg-white\/60,
+        html[data-theme="dark"] .bg-white\/70,
+        html[data-theme="dark"] .bg-white\/80,
+        html[data-theme="dark"] .hover\:bg-white:hover { background-color: var(--surface); }
+        html[data-theme="dark"] .bg-slate-50,
+        html[data-theme="dark"] .bg-slate-50\/50,
+        html[data-theme="dark"] .bg-slate-50\/60 { background-color: var(--surface-2); }
+        html[data-theme="dark"] .bg-slate-100,
+        html[data-theme="dark"] .hover\:bg-slate-100:hover,
+        html[data-theme="dark"] .disabled\:bg-slate-100:disabled { background-color: var(--surface-3); }
+        html[data-theme="dark"] .bg-slate-200,
+        html[data-theme="dark"] .hover\:bg-slate-200:hover { background-color: oklch(47% .015 250); }
+        html[data-theme="dark"] .bg-slate-300 { background-color: oklch(56% .015 250); }
+        html[data-theme="dark"] .bg-slate-400 { background-color: oklch(63% .015 250); }
+        html[data-theme="dark"] .text-slate-800,
+        html[data-theme="dark"] .text-slate-700,
+        html[data-theme="dark"] .hover\:text-slate-700:hover,
+        html[data-theme="dark"] .hover\:text-slate-600:hover { color: var(--fg); }
+        html[data-theme="dark"] .text-slate-600 { color: oklch(89% .01 250); }
+        html[data-theme="dark"] .text-slate-500 { color: var(--muted); }
+        html[data-theme="dark"] .text-slate-400,
+        html[data-theme="dark"] .text-slate-300 { color: oklch(80% .014 250); }
+        html[data-theme="dark"] .placeholder-slate-400::placeholder { color: oklch(72% .014 250); }
+        html[data-theme="dark"] .border-slate-100,
+        html[data-theme="dark"] .border-slate-100\/80,
+        html[data-theme="dark"] .border-slate-200 { border-color: var(--line); }
+        html[data-theme="dark"] .border-white { border-color: var(--surface); }
+
+        html[data-theme="dark"] .bg-blue-50 { background-color: oklch(40% .035 250); }
+        html[data-theme="dark"] .bg-blue-50\/30,
+        html[data-theme="dark"] .bg-blue-50\/40,
+        html[data-theme="dark"] .hover\:bg-blue-50\/30:hover,
+        html[data-theme="dark"] .hover\:bg-blue-50\/40:hover { background-color: oklch(65% .08 250 / .14); }
+        html[data-theme="dark"] .bg-blue-50\/70 { background-color: oklch(65% .08 250 / .2); }
+        html[data-theme="dark"] .bg-blue-100,
+        html[data-theme="dark"] .hover\:bg-blue-100:hover { background-color: oklch(44% .055 250); }
+        html[data-theme="dark"] .border-blue-100 { border-color: oklch(52% .055 250); }
+        html[data-theme="dark"] .text-blue-700,
+        html[data-theme="dark"] .text-blue-600,
+        html[data-theme="dark"] .hover\:text-blue-700:hover { color: oklch(88% .07 245); }
+        html[data-theme="dark"] .text-blue-500,
+        html[data-theme="dark"] .text-blue-400 { color: oklch(84% .09 245); }
+        html[data-theme="dark"] .focus\:ring-blue-100:focus { --tw-ring-color: oklch(65% .1 250 / .5); }
+
+        html[data-theme="dark"] .bg-red-50,
+        html[data-theme="dark"] .hover\:bg-red-50:hover { background-color: oklch(40% .055 25); }
+        html[data-theme="dark"] .bg-red-100,
+        html[data-theme="dark"] .hover\:bg-red-100:hover { background-color: oklch(44% .07 25); }
+        html[data-theme="dark"] .border-red-100,
+        html[data-theme="dark"] .border-red-200 { border-color: oklch(58% .1 25); }
+        html[data-theme="dark"] .text-red-700,
+        html[data-theme="dark"] .text-red-600,
+        html[data-theme="dark"] .hover\:text-red-600:hover { color: oklch(89% .07 25); }
+        html[data-theme="dark"] .text-red-500,
+        html[data-theme="dark"] .text-red-400 { color: oklch(83% .11 25); }
+
+        html[data-theme="dark"] .bg-amber-50,
+        html[data-theme="dark"] .bg-amber-100,
+        html[data-theme="dark"] .hover\:bg-amber-100:hover { background-color: oklch(42% .05 75); }
+        html[data-theme="dark"] .border-amber-200 { border-color: oklch(60% .08 80); }
+        html[data-theme="dark"] .text-amber-700,
+        html[data-theme="dark"] .text-amber-600,
+        html[data-theme="dark"] .hover\:text-amber-700:hover { color: oklch(91% .09 80); }
+        html[data-theme="dark"] .text-amber-500 { color: oklch(88% .11 75); }
+
+        html[data-theme="dark"] .bg-green-100 { background-color: oklch(41% .05 155); }
+        html[data-theme="dark"] .border-green-200 { border-color: oklch(57% .07 155); }
+        html[data-theme="dark"] .text-green-700,
+        html[data-theme="dark"] .text-green-600 { color: oklch(89% .09 155); }
+
+        html[data-theme="dark"] .bg-orange-50\/70,
+        html[data-theme="dark"] .bg-orange-100 { background-color: oklch(41% .05 55); }
+        html[data-theme="dark"] .border-orange-100 { border-color: oklch(55% .06 55); }
+        html[data-theme="dark"] .text-orange-700,
+        html[data-theme="dark"] .text-orange-500 { color: oklch(89% .08 55); }
+
+        html[data-theme="dark"] .bg-cyan-50\/70,
+        html[data-theme="dark"] .bg-cyan-100 { background-color: oklch(40% .04 210); }
+        html[data-theme="dark"] .border-cyan-100 { border-color: oklch(55% .05 210); }
+        html[data-theme="dark"] .text-cyan-700,
+        html[data-theme="dark"] .text-cyan-600,
+        html[data-theme="dark"] .text-cyan-500 { color: oklch(89% .06 210); }
+    </style>
+    <!-- THEME:END -->
+</head>
+
+<body>
+
+    <!-- ══ Sidebar (fixed; a drawer below 1024 px) — only pages that exist ══ -->
+    <aside id="sidebar" class="sidebar" aria-label="主選單">
+        <div class="flex items-center gap-2 px-5 py-6 shrink-0">
+            <span class="brand-mark" aria-hidden="true"><svg viewBox="20 22 160 238" fill="none" stroke="currentColor" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"><path d="M28 252 V102 A72 72 0 0 1 172 102 V252 Z"/><path d="M36 168 q8 -6 16 0 t16 0 t16 0 t16 0 t16 0 t16 0 t16 0 t16 0"/><path d="M100 168 V94"/><path d="M100 146 C92 129 78 117 62 114 C67 131 82 144 100 146 Z"/><path d="M100 124 C108 107 122 95 138 92 C133 109 118 122 100 124 Z"/><path d="M100 94 C91 84 91 72 100 62 C109 72 109 84 100 94 Z"/><path d="M72 212 C84 196 112 194 132 212 C112 230 84 228 72 212 Z"/><path d="M72 212 L58 200 Q63 212 58 224 Z"/></svg></span>
+            <div>
+                <div class="brand-word">Aquatic</div>
+                <div class="text-xs leading-tight opacity-90">Smart Aquaponics Lab<br>TCU</div>
+            </div>
+        </div>
+        <nav class="flex-1 min-h-0 overflow-y-auto px-3 space-y-1">
+            <a href="/" class="nav-item" data-nav="home"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 21v-8a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v8"/><path d="M3 10a2 2 0 0 1 .709-1.528l7-6a2 2 0 0 1 2.582 0l7 6A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>首頁</a>
+            <a href="/personnel" class="nav-item" data-nav="personnel"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><path d="M16 3.128a4 4 0 0 1 0 7.744"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><circle cx="9" cy="7" r="4"/></svg>人員管制管理</a>
+            <a href="/history" class="nav-item" data-nav="history"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l4 2"/></svg>進出歷史紀錄</a>
+            <a href="/test" class="nav-item" data-nav="test"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="8" height="4" x="8" y="2" rx="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><path d="m9 14 2 2 4-4"/></svg>進出測試</a>
+            <a href="/cameras" class="nav-item active" data-nav="cameras" aria-current="page"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z"/><circle cx="12" cy="13" r="3"/></svg>攝影機設定</a>
+            <a href="/tank/1" class="nav-item" data-nav="tank1"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22a7 7 0 0 0 7-7c0-2-1-3.9-3-5.5s-3.5-4-4-6.5c-.5 2.5-2 4.9-4 6.5C6 11.1 5 13 5 15a7 7 0 0 0 7 7z"/></svg>魚缸 1</a>
+            <a href="/tank/2" class="nav-item" data-nav="tank2"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22a7 7 0 0 0 7-7c0-2-1-3.9-3-5.5s-3.5-4-4-6.5c-.5 2.5-2 4.9-4 6.5C6 11.1 5 13 5 15a7 7 0 0 0 7 7z"/></svg>魚缸 2</a>
+            <a href="/tank/3" class="nav-item" data-nav="tank3"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22a7 7 0 0 0 7-7c0-2-1-3.9-3-5.5s-3.5-4-4-6.5c-.5 2.5-2 4.9-4 6.5C6 11.1 5 13 5 15a7 7 0 0 0 7 7z"/></svg>魚缸 3</a>
+            <div class="nav-sep"></div>
+            <a href="/register" class="nav-item" title="為新成員建立登入帳號"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M19 8v6"/><path d="M22 11h-6"/></svg>新增帳號</a>
+            <a href="/logout" class="nav-item" title="登出"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m16 17 5-5-5-5"/><path d="M21 12H9"/><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/></svg>登出</a>
+        </nav>
+        <div class="px-5 pt-4 pb-6 text-center shrink-0">
+            <div class="font-bold">慈濟大學</div>
+            <div class="text-xs opacity-90">TzuChi University</div>
+            <div class="mt-3 text-sm tracking-widest opacity-90">科技 × 永續 × 未來</div>
+        </div>
+    </aside>
+    <div id="nav-backdrop" class="backdrop hidden" onclick="toggleNav(false)"></div>
+
+    <div class="main-col">
+        <div class="px-4 pt-4 pb-8 lg:px-6 lg:pt-6">
+            <header class="flex items-center gap-3">
+                <button type="button" class="menu-btn icon-btn -ml-1" onclick="toggleNav(true)" aria-label="開啟選單"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5h16"/><path d="M4 12h16"/><path d="M4 19h16"/></svg></button>
+                <div class="flex min-w-0 items-center gap-2 text-base font-medium t-muted">
+                    <svg class="w-5 h-5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 21v-8a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v8"/><path d="M3 10a2 2 0 0 1 .709-1.528l7-6a2 2 0 0 1 2.582 0l7 6A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg><a href="/" class="hover:underline">首頁</a> <span>/</span> <span id="crumb-current" class="truncate" style="color: var(--fg)">攝影機設定</span>
+                </div>
+                <div class="ml-auto flex items-center gap-2 text-sm">
+                    <svg class="w-4 h-4 t-primary hidden md:block" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 2v4"/><path d="M16 2v4"/><rect width="18" height="18" x="3" y="4" rx="2"/><path d="M3 10h18"/></svg>
+                    <span id="clock-date" class="hidden md:inline"></span>
+                    <b id="clock-time" class="tabular-nums"></b>
+                    <button type="button" class="theme-toggle icon-btn" onclick="toggleTheme()" aria-pressed="false" aria-label="深色模式" title="切換為深色模式"><svg class="ic-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg><svg class="ic-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/></svg></button>
+                </div>
+            </header>
+
+            <div class="mt-4 flex flex-wrap items-end justify-between gap-4">
+                <div class="flex min-w-0 items-center gap-3">
+                    <span class="title-ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z"/><circle cx="12" cy="13" r="3"/></svg></span>
+                    <div class="min-w-0">
+                        <h1 class="text-3xl sm:text-4xl font-black">攝影機設定</h1>
+                        <p class="text-base t-muted">鏡頭插錯位置時，在這裡重新指定每個位置要用哪一個鏡頭</p>
+                    </div>
+                </div>
+                <button type="button" id="btn-reload" class="btn btn-ghost" onclick="loadMap()"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M8 16H3v5"/></svg>重新讀取鏡頭</button>
+            </div>
+
+            <main class="mt-5 space-y-5">
+                <div id="msg" class="box bad hidden" role="alert"></div>
+                <div id="pending" class="box warn hidden" role="status"></div>
+
+                <section class="panel p-4 sm:p-5" aria-labelledby="how-h">
+                    <h2 id="how-h" class="p-title">怎麼用</h2>
+                    <ol class="mt-2 grid gap-1 text-base" style="list-style: decimal; padding-left: 1.4em; line-height: 1.7">
+                        <li>先看「目前接上的鏡頭」：每個鏡頭有一個字母（A、B、C…）和它現在拍到的畫面。</li>
+                        <li>在下面每個位置選對的字母，例如「攝影機 3 = 看走廊」就選拍到走廊的那個鏡頭。</li>
+                        <li>按「檢查並儲存」，確認後<b>先把門關上</b>，再重新啟動 app.py，新設定才會生效。</li>
+                    </ol>
+                    <p class="mt-2 text-sm t-muted">每個位置的設定（辨識門檻、張數、進出規則）固定跟著位置，不會跟著鏡頭走。</p>
+                </section>
+
+                <section class="panel p-4 sm:p-5" aria-labelledby="lens-h">
+                    <h2 id="lens-h" class="p-title">目前接上的鏡頭</h2>
+                    <div id="lenses" class="mt-4 lens-grid"><div class="empty">讀取中…</div></div>
+                </section>
+
+                <section class="panel p-4 sm:p-5" aria-labelledby="pos-h">
+                    <h2 id="pos-h" class="p-title">每個位置用哪一個鏡頭</h2>
+                    <div id="positions" class="mt-4 grid gap-3"><div class="empty">讀取中…</div></div>
+                    <div class="mt-4 flex flex-wrap items-center gap-3">
+                        <button type="button" id="btn-check" class="btn btn-primary btn-big" onclick="openConfirm()" disabled>檢查並儲存</button>
+                        <button type="button" id="btn-undo" class="btn btn-ghost" onclick="undoPicks()" disabled>還原成目前設定</button>
+                        <span id="pick-sum" class="text-base t-muted"></span>
+                    </div>
+                </section>
+            </main>
+        </div>
+    </div>
+
+    <div id="dlg" class="dlg-back hidden" role="dialog" aria-modal="true" aria-labelledby="dlg-h">
+        <div class="dlg">
+            <h3 id="dlg-h">確認變更</h3>
+            <div id="dlg-list" class="mt-3"></div>
+            <div class="box warn mt-4"><b>選錯的話，畫面和進出判斷會整個錯掉。</b>請再看一次每個畫面是不是對的位置。<br>儲存後：<b>先把門關上 → 再重新啟動 app.py</b>。重新啟動前系統照舊設定運作。</div>
+            <div id="dlg-msg" class="box bad mt-3 hidden" role="alert"></div>
+            <div class="mt-4 flex flex-wrap justify-end gap-3">
+                <button type="button" class="btn btn-ghost" onclick="closeConfirm()">取消</button>
+                <button type="button" id="btn-save" class="btn btn-primary" onclick="doSave()">確認儲存</button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // --- 側邊選單（< 1024 px 為抽屜）、時鐘（與首頁相同）---
+        function toggleNav(open) {
+            const sb = document.getElementById('sidebar'), bd = document.getElementById('nav-backdrop');
+            if (!sb || !bd) return;
+            sb.classList.toggle('open', open);
+            bd.classList.toggle('hidden', !open);
+        }
+        document.addEventListener('keydown', e => { if (e.key === 'Escape') toggleNav(false); });
+        window.addEventListener('resize', () => { if (window.innerWidth >= 1024) toggleNav(false); });
+        (function shellClock() {
+            const now = new Date(), d = document.getElementById('clock-date'), t = document.getElementById('clock-time');
+            if (d) d.innerText = now.toLocaleDateString('zh-TW', { year: 'numeric', month: 'long', day: 'numeric', weekday: 'short' });
+            if (t) t.innerText = now.toLocaleTimeString('zh-TW', { hour12: false });
+            setTimeout(shellClock, 1005 - now.getMilliseconds());
+        })();
+    </script>
+
+    <script>
+        // ── 攝影機設定 (2026-12-04): /api/cameras/map (camera_map.py). Each position 攝影機 1–5 keeps its own settings;
+        //    this page only says which plugged-in camera sits at which position. Saved = used after an app.py restart. ──
+        const $ = id => document.getElementById(id);
+        function esc(s) {
+            return String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+        }
+        const KEEP = '__keep__';
+        let MAP = null;               // last /api/cameras/map answer
+        const picks = {};             // role → device path (or KEEP = keep the saved, unplugged one)
+        let shotTimer = null;
+
+        async function api(url, opt) {
+            const r = await fetch(url, opt);
+            if (r.status === 401) { location.href = '/login'; throw new Error('請重新登入'); }
+            let d = {};
+            try { d = await r.json(); } catch (e) {}
+            if (!r.ok) throw new Error(d.error || `伺服器錯誤（${r.status}）`);
+            return d;
+        }
+        function showMsg(text) { $('msg').textContent = text || ''; $('msg').classList.toggle('hidden', !text); }
+
+        const devByPath = p => MAP.devices.find(d => d.path === p);
+        const roleOf = r => MAP.roles.find(x => x.role === r);
+        // the device a position uses now (saved path, also when only its instance counter changed)
+        const savedDev = r => { const x = roleOf(r); return x.saved_present ? devByPath(x.saved_present) : null; };
+        const pickPath = r => picks[r] === KEEP ? roleOf(r).saved : picks[r];
+        const pickDev = r => picks[r] && picks[r] !== KEEP ? devByPath(picks[r]) : null;
+
+        function shotHtml(dev, small) {
+            if (dev && dev.shown_by) {
+                return `<div class="shot"><img data-role="${esc(dev.shown_by)}" alt="鏡頭 ${esc(dev.key)} 的畫面" src="/api/cameras/preview/${esc(dev.shown_by)}?t=${Date.now()}"></div>`;
+            }
+            const why = !dev ? '沒有選鏡頭' : '沒有畫面：目前沒有位置在用這個鏡頭（選好並重新啟動後才會有畫面）';
+            return `<div class="shot"><div class="none">${small && dev ? '沒有畫面' : why}</div></div>`;
+        }
+
+        function renderLenses() {
+            if (!MAP.devices.length) { $('lenses').innerHTML = '<div class="empty">沒有找到任何鏡頭</div>'; return; }
+            $('lenses').innerHTML = MAP.devices.map(d => {
+                const now = d.shown_by ? roleOf(d.shown_by) : null;
+                return `<div class="card-s lens">
+                    <div class="lens-top"><span class="letter">${esc(d.key)}</span>
+                        <div class="min-w-0"><div class="lens-name">${esc(d.name)}</div><div class="lens-id">${esc(d.id)}</div></div></div>
+                    ${shotHtml(d)}
+                    <div class="lens-now">${now ? `現在在 <b>攝影機 ${now.tile}</b> 的位置` : '<span class="t-muted">現在沒有位置在用</span>'}</div>
+                </div>`;
+            }).join('');
+        }
+
+        function settingsChips(s, tile) {
+            const out = [`${s.fps} 張/秒`, s.size, `最小臉 ${s.min_face} px`, `辨識門檻 ${s.thresh}`, `品質 ${s.quality}`];
+            if (s.min_crop) out.push(`臉寬 ≥ ${s.min_crop} px`);
+            return out.map(t => `<span class="chip">${esc(t)}</span>`).join('');
+        }
+
+        function renderPositions() {
+            $('positions').innerHTML = MAP.roles.map(x => {
+                const opts = MAP.devices.map(d =>
+                    `<option value="${esc(d.path)}">${esc(d.key)}　${esc(d.name)}（${esc(d.id)}）</option>`).join('');
+                const keep = x.saved && !x.saved_present
+                    ? `<option value="${KEEP}">保持原設定（鏡頭沒有接上：${esc(x.saved_id)}）</option>` : '';
+                const none = !x.saved ? '<option value="">（請選擇）</option>' : '';
+                return `<div class="card-s pos" id="pos-${x.role}">
+                    <div>
+                        <div class="pos-title"><span class="pos-name">攝影機 ${x.tile}</span>
+                            <span class="chip ${x.online ? 'in' : 'bad'}">${x.online ? '線上' : '離線'}</span>
+                            <span class="chip hidden" id="chg-${x.role}">已變更</span></div>
+                        <div class="pos-place">${esc(x.place)}</div>
+                        <div class="pos-job">${esc(x.job)}</div>
+                        <div class="set-chips">${settingsChips(x.settings, x.tile)}</div>
+                        <div class="set-note">以上設定固定跟著「攝影機 ${x.tile}」這個位置</div>
+                    </div>
+                    <div>
+                        <label class="pick-lbl" for="sel-${x.role}">這個位置用哪一個鏡頭？</label>
+                        <select id="sel-${x.role}" class="field" data-role="${x.role}">${none}${keep}${opts}</select>
+                        <div class="pick-help" id="help-${x.role}"></div>
+                    </div>
+                    <div id="shot-${x.role}"></div>
+                </div>`;
+            }).join('');
+            MAP.roles.forEach(x => {
+                const sel = $('sel-' + x.role);
+                sel.value = picks[x.role] ?? '';
+                sel.addEventListener('change', () => { picks[x.role] = sel.value; refreshPicks(); });
+            });
+        }
+
+        function duplicates() {
+            const seen = {}, dup = new Set();
+            MAP.roles.forEach(x => {
+                const p = pickPath(x.role);
+                if (!p) return;
+                if (seen[p]) { dup.add(seen[p]); dup.add(x.role); } else seen[p] = x.role;
+            });
+            return dup;
+        }
+        const changedRoles = () => MAP.roles.filter(x => (pickPath(x.role) || null) !== (x.saved || null)).map(x => x.role);
+
+        function refreshPicks() {
+            const dup = duplicates(), changed = changedRoles();
+            let missing = 0;
+            MAP.roles.forEach(x => {
+                const r = x.role, dev = pickDev(r), sel = $('sel-' + r), help = $('help-' + r);
+                sel.classList.toggle('dup', dup.has(r));
+                $('chg-' + r).classList.toggle('hidden', !changed.includes(r));
+                $('pos-' + r).classList.toggle('changed', changed.includes(r));
+                if (!picks[r]) missing++;
+                let h = '';
+                if (dup.has(r)) {
+                    const other = MAP.roles.filter(y => y.role !== r && dup.has(y.role) && pickPath(y.role) === pickPath(r)).map(y => `攝影機 ${y.tile}`);
+                    h = `<span class="pick-help bad">和 ${other.join('、')} 選了同一個鏡頭</span>`;
+                } else if (picks[r] === KEEP) {
+                    h = '這個鏡頭現在沒有接上，位置會保持離線，直到接回原本的 USB 孔';
+                } else if (dev) {
+                    h = dev.shown_by && dev.shown_by !== r
+                        ? `鏡頭 <b>${esc(dev.key)}</b>：現在在攝影機 ${roleOf(dev.shown_by).tile} 的位置`
+                        : `鏡頭 <b>${esc(dev.key)}</b>`;
+                } else if (!picks[r]) {
+                    h = '<span class="pick-help bad">還沒選鏡頭</span>';
+                }
+                help.innerHTML = h;
+                const box = $('shot-' + r), want = dev ? dev.path : picks[r] || '';
+                if (box.dataset.path !== want) { box.dataset.path = want; box.innerHTML = shotHtml(dev, true); }
+            });
+            const ok = !dup.size && !missing && changed.length > 0;
+            $('btn-check').disabled = !ok;
+            $('btn-undo').disabled = !changed.length;
+            $('pick-sum').textContent = dup.size ? '有鏡頭被選了兩次' : missing ? '還有位置沒選鏡頭'
+                : changed.length ? `${changed.length} 個位置要變更` : '和目前設定相同';
+        }
+
+        function resetPicks() {
+            MAP.roles.forEach(x => {
+                picks[x.role] = x.saved_present ? x.saved_present : x.saved ? KEEP : '';
+            });
+        }
+        function undoPicks() { resetPicks(); MAP.roles.forEach(x => { $('sel-' + x.role).value = picks[x.role]; }); refreshPicks(); }
+
+        function renderPending() {
+            const p = MAP.pending, el = $('pending');
+            if (!p) { el.classList.add('hidden'); return; }
+            const when = new Date(p.ts * 1000).toLocaleString('zh-TW', { hour12: false });
+            const list = (p.changes || []).map(c => `攝影機 ${c.tile}：${esc(c.old || '-')} → ${esc(c.new)}`).join('<br>');
+            el.innerHTML = `<b>新設定已儲存（${esc(when)}，${esc(p.by)}），還沒生效。</b><br>請<b>先把門關上，再重新啟動 app.py</b>。在那之前系統照舊設定運作，下面的畫面也還是舊的對應。<br><span class="text-sm">${list}</span>`;
+            el.classList.remove('hidden');
+        }
+
+        async function loadMap() {
+            showMsg('');
+            $('btn-reload').disabled = true;
+            try {
+                MAP = await api('/api/cameras/map');
+                resetPicks();
+                renderPending();
+                renderLenses();
+                renderPositions();
+                refreshPicks();
+            } catch (e) {
+                showMsg(e.message);
+            } finally {
+                $('btn-reload').disabled = false;
+            }
+        }
+
+        // the small pictures follow the cameras (every 3 s, only while the tab is visible)
+        function tickShots() {
+            if (!document.hidden) {
+                document.querySelectorAll('.shot img[data-role]').forEach(img => {
+                    img.src = `/api/cameras/preview/${img.dataset.role}?t=${Date.now()}`;
+                });
+            }
+            shotTimer = setTimeout(tickShots, 3000);
+        }
+
+        function openConfirm() {
+            const changed = changedRoles();
+            if (!changed.length || duplicates().size) return;
+            $('dlg-list').innerHTML = changed.map(r => {
+                const x = roleOf(r), old = savedDev(r), now = pickDev(r);
+                const label = (d, keepId) => d ? `鏡頭 <b>${esc(d.key)}</b>（${esc(d.id)}）` : `<span class="t-muted">${esc(keepId || '-')}（沒有接上）</span>`;
+                return `<div class="chg"><div class="chg-pos">攝影機 ${x.tile}</div>
+                    <div>${shotHtml(old, true)}<div class="mt-1 text-sm">原本：${label(old, x.saved_id)}</div></div>
+                    <div class="arrow">→</div>
+                    <div>${shotHtml(now, true)}<div class="mt-1 text-sm">改成：${label(now, x.saved_id)}</div></div></div>`;
+            }).join('');
+            $('dlg-msg').classList.add('hidden');
+            $('btn-save').disabled = false;
+            $('dlg').classList.remove('hidden');
+            $('btn-save').focus();
+        }
+        function closeConfirm() { $('dlg').classList.add('hidden'); }
+        document.addEventListener('keydown', e => { if (e.key === 'Escape') closeConfirm(); });
+
+        async function doSave() {
+            const mapping = {};
+            MAP.roles.forEach(x => { mapping[x.role] = pickPath(x.role); });
+            $('btn-save').disabled = true;
+            try {
+                await api('/api/cameras/map', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ mapping, version: MAP.version, confirm: true }) });
+                closeConfirm();
+                await loadMap();
+                window.scrollTo({ top: 0, behavior: 'smooth' });
+            } catch (e) {
+                $('dlg-msg').textContent = e.message;
+                $('dlg-msg').classList.remove('hidden');
+                $('btn-save').disabled = false;
+            }
+        }
+
+        loadMap();
+        tickShots();
+    </script>
+</body>
+
+</html>

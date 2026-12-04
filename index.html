@@ -4,804 +4,1396 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <link rel="icon" href="favicon.ico?v=2" type="image/x-icon">
-    <title>Aquaponics Smart System - AQUATIC</title>
+    <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><rect width='64' height='64' rx='14' fill='%2313213C'/><svg x='14' y='7' width='36' height='50' viewBox='20 22 160 238' fill='none' stroke='%23C9A55C' stroke-width='14' stroke-linecap='round' stroke-linejoin='round'><path d='M28 252 V102 A72 72 0 0 1 172 102 V252 Z'/><path d='M36 168 q8 -6 16 0 t16 0 t16 0 t16 0 t16 0 t16 0 t16 0 t16 0'/><path d='M100 168 V94'/><path d='M100 146 C92 129 78 117 62 114 C67 131 82 144 100 146 Z'/><path d='M100 124 C108 107 122 95 138 92 C133 109 118 122 100 124 Z'/><path d='M100 94 C91 84 91 72 100 62 C109 72 109 84 100 94 Z'/><path d='M72 212 C84 196 112 194 132 212 C112 230 84 228 72 212 Z'/><path d='M72 212 L58 200 Q63 212 58 224 Z'/></svg></svg>">
+    <title>空間與系統總覽 · Aquatic 智慧魚菜共生實驗室</title>
     <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700;900&family=Josefin+Sans:wght@600&display=swap">
     <style>
-        @import url('https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@300;400;500;600;700&display=swap');
+        /* Home page layout v3 (2026-11-14), after the user's design aquatic.html: blue→teal sidebar (drawer below
+           1024 px) · breadcrumb + clock · big title with the overall status pill · 即時監控 (big view + 2 × 2 small
+           views, click a small one = big view; 最新偵測成員 under it) next to 人員與進出 + 最新通知 · 魚菜共生水質:
+           one card per tank, 3 in a row (水溫 / pH / 溶氧 slots with status label and 24-h mini graph). */
+        :root {
+            --bg: oklch(96.5% .015 220);
+            --fg: oklch(24% .05 250);
+            --muted: oklch(50% .04 245);
+            --line: oklch(91% .02 230);
+            --primary: oklch(52% .16 250);
+            --secondary: oklch(94% .03 230);
+            --secondary-fg: oklch(30% .08 250);
+            --accent: oklch(93% .06 160);
+            --accent-fg: oklch(45% .13 160);
+            --success: oklch(65% .16 155);
+            --warn-soft: oklch(96% .05 85);
+            --warn-fg: oklch(52% .13 60);
+            --danger: oklch(58% .22 27);
+            --danger-soft: oklch(95% .04 20);
+            --danger-fg: oklch(49% .19 27);
+            --shadow-card: 0 8px 30px -12px oklch(40% .1 240 / .18);
+            --sidebar-w: 224px;
+        }
 
         body {
-            font-family: 'Noto Sans TC', sans-serif;
-            background: linear-gradient(160deg, #cffafe 0%, #e0f2fe 55%, #dcfce7 100%);
-            overflow-x: hidden;
+            font-family: 'Noto Sans TC', 'Microsoft JhengHei', 'PingFang TC', system-ui, sans-serif;
+            color: var(--fg);
             margin: 0;
-            position: relative;
+            min-height: 100vh;
+            overflow-x: hidden;
+            background:
+                radial-gradient(ellipse at 80% 0%, oklch(90% .06 160 / .6), transparent 50%),
+                radial-gradient(ellipse at 20% 100%, oklch(90% .05 220), transparent 60%),
+                var(--bg);
+        }
+        .t-muted { color: var(--muted); }
+        .t-primary { color: var(--primary); }
+        .t-success { color: var(--success); }
+        .sep { border-color: var(--line); }
+
+        /* ── sidebar ── */
+        .sidebar {
+            position: fixed; inset: 0 auto 0 0; width: var(--sidebar-w); z-index: 60;
+            display: flex; flex-direction: column;
+            background: linear-gradient(180deg, oklch(36% .13 255), oklch(41% .12 240) 55%, oklch(47% .1 218));
+            color: oklch(97% .01 230);
+            transition: transform .2s ease;
+        }
+        /* logo A (2026-11-28): arch mark in the text colour (white on the blue sidebar), no tile + spaced wordmark */ .brand-mark { flex-shrink: 0; margin-right: 6px; color: inherit; display: block; } .brand-mark svg { width: 37px; height: 55px; display: block; } .brand-word { font-family: 'Josefin Sans', 'Noto Sans TC', system-ui, sans-serif; font-size: 21px; font-weight: 600; letter-spacing: .16em; text-transform: uppercase; line-height: 1.15; }
+        .nav-item {
+            display: flex; align-items: center; gap: 14px; padding: 12px 16px; border-radius: 12px;
+            color: inherit; font-size: 14px; font-weight: 500; text-decoration: none; transition: background .15s;
+        }
+        .nav-item:hover { background: oklch(45% .12 245); }
+        .nav-item.active { background: linear-gradient(90deg, oklch(48% .12 225), oklch(53% .11 205)); color: #fff; font-weight: 700; box-shadow: var(--shadow-card); }
+        .nav-item svg { width: 20px; height: 20px; flex-shrink: 0; }
+        .nav-sep { height: 1px; margin: 10px 8px; background: oklch(100% 0 0 / .14); }
+        .backdrop { position: fixed; inset: 0; z-index: 55; background: oklch(24% .05 250 / .35); }
+        .main-col { min-height: 100vh; }
+        @media (min-width: 1024px) {
+            .main-col { margin-left: var(--sidebar-w); }
+            .menu-btn, .backdrop { display: none !important; }
+        }
+        @media (max-width: 1023.98px) {
+            .sidebar { transform: translateX(-100%); }
+            .sidebar.open { transform: translateX(0); box-shadow: 0 12px 40px oklch(24% .05 250 / .35); }
         }
 
-        .ocean {
-            position: fixed;
-            top: 0;
-            left: 0;
-            width: 100%;
-            height: 100%;
-            z-index: -1;
-            overflow: hidden;
+        /* ── header ── */
+        .title-leaf { width: 58px; height: 58px; flex-shrink: 0; color: var(--success); fill: var(--accent); }
+        .sys-pill {
+            display: inline-flex; align-items: center; gap: 8px; padding: 7px 18px; border-radius: 999px;
+            border: 2px solid; background: #fff; font-size: 14px; font-weight: 700; white-space: nowrap;
+        }
+        .sys-pill svg { width: 16px; height: 16px; }
+        .sys-pill .dot { width: 8px; height: 8px; border-radius: 50%; background: currentColor; }
+        .sys-pill.ok { border-color: var(--success); color: var(--accent-fg); }
+        .sys-pill.ok .dot { background: var(--success); }
+        .sys-pill.warn { border-color: oklch(80% .13 80); color: var(--warn-fg); }
+        .sys-pill.bad { border-color: var(--danger); color: var(--danger); }
+        .sys-pill.off { border-color: oklch(86% .02 240); color: var(--muted); }
+
+        /* ── panels ── */
+        .panel {
+            position: relative; background: oklch(100% 0 0 / .85); border: 1px solid var(--line); border-radius: 20px;
+            box-shadow: var(--shadow-card); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
+        }
+        .glass-card { background: #fff; border: 1px solid var(--line); border-radius: 20px; }   /* settings modal */
+        .item { background: #fff; border-radius: 14px; box-shadow: var(--shadow-card); }
+        .p-title { font-size: 18px; font-weight: 700; }
+        .h-ic { width: 24px; height: 24px; flex-shrink: 0; color: var(--primary); }
+        .bell-fill { fill: var(--primary); }
+        .link-more { display: inline-flex; align-items: center; gap: 4px; padding: 6px 0; font-size: 14px; color: var(--primary); text-decoration: none; white-space: nowrap; }
+        .link-more:hover { text-decoration: underline; }
+        .link-more svg { width: 16px; height: 16px; }
+        .sub-head { font-size: 15px; font-weight: 700; color: var(--secondary-fg); }
+        .icon-btn {
+            width: 32px; height: 32px; display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0;
+            border-radius: 9px; color: var(--muted); transition: background .15s, color .15s;
+        }
+        .icon-btn:hover { background: oklch(52% .16 250 / .08); color: var(--fg); }
+        .icon-btn svg { width: 18px; height: 18px; }
+        @media (max-width: 767.98px) { .icon-btn { width: 40px; height: 40px; } }
+
+        /* status labels */
+        .pill { display: inline-flex; align-items: center; gap: 6px; padding: 2px 10px; border-radius: 999px; font-size: 12px; font-weight: 700; white-space: nowrap; }
+        .pill::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: currentColor; flex-shrink: 0; }
+        .pill.ok { background: var(--accent); color: var(--accent-fg); }
+        .pill.ok::before { background: var(--success); }
+        .pill.warn { background: var(--warn-soft); color: var(--warn-fg); }
+        .pill.bad { background: var(--danger-soft); color: var(--danger-fg); }
+        .pill.off { background: var(--secondary); color: var(--muted); }
+        .pill.plain::before { display: none; }
+
+        /* ── top grid: 即時監控 | 人員與進出 + 最新通知 (≥ 1360 px: the right column is exactly as tall as the left;
+           narrower, the right column would be too short → both panels go under the cameras) ── */
+        .top-grid { display: grid; gap: 16px; grid-template-columns: minmax(0, 1fr); }
+        .side-inner { display: grid; gap: 16px; grid-template-columns: minmax(0, 1fr); align-items: start; }
+        @media (min-width: 768px) { .side-inner { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+        @media (min-width: 1360px) {
+            .top-grid { grid-template-columns: minmax(0, 2.4fr) minmax(320px, 1fr); }
+            .side-col { position: relative; }
+            .side-inner { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: stretch; }
+            .people-panel { flex: 1 1 0; min-height: 0; display: flex; flex-direction: column; overflow-y: auto; }
+            .people-panel > * { flex-shrink: 0; }
+            .people-panel > .history-wrap { flex: 1 1 0; min-height: 170px; display: flex; flex-direction: column; }
+            .history-wrap #room-history-list { flex: 1 1 0; min-height: 0; max-height: none; }
+            .notice-panel { flex: 0 0 auto; max-height: 42%; display: flex; flex-direction: column; }
+            .notice-panel #alert-list { flex: 1 1 auto; min-height: 0; max-height: none; }
+            .people-panel #guest-list { max-height: none; overflow: visible; }
         }
 
-        .fish-shadow {
-            position: absolute;
-            fill: rgba(14, 116, 144, 0.13);
-            animation: swim-forward linear infinite;
-        }
-
-        .leaf-float {
-            position: absolute;
-            animation: float-around ease-in-out infinite;
-            transform-origin: center;
-        }
-
-        @keyframes swim-forward {
-            0% {
-                transform: translateX(110vw) translateY(0px);
-            }
-
-            25% {
-                transform: translateX(75vw) translateY(-18px);
-            }
-
-            50% {
-                transform: translateX(45vw) translateY(12px);
-            }
-
-            75% {
-                transform: translateX(15vw) translateY(-10px);
-            }
-
-            100% {
-                transform: translateX(-20vw) translateY(0px);
-            }
-        }
-
-        @keyframes float-around {
-
-            0%,
-            100% {
-                transform: translateY(0px) rotate(0deg);
-            }
-
-            25% {
-                transform: translateY(-22px) rotate(8deg);
-            }
-
-            50% {
-                transform: translateY(-38px) rotate(-4deg);
-            }
-
-            75% {
-                transform: translateY(-18px) rotate(10deg);
-            }
-        }
-
-        .glass-card {
-            background: rgba(255, 255, 255, 0.82);
-            backdrop-filter: blur(14px);
-            -webkit-backdrop-filter: blur(14px);
-            border: 1px solid rgba(255, 255, 255, 0.55);
-            border-radius: 1.5rem;
-            box-shadow: 0 8px 32px rgba(14, 116, 144, 0.08);
-        }
-
-        .glass-header {
-            background: rgba(255, 255, 255, 0.9);
-            backdrop-filter: blur(15px);
-            border-bottom: 1px solid rgba(255, 255, 255, 0.3);
-        }
-
-        .plant-gradient {
-            background: linear-gradient(135deg, #10b981 0%, #059669 100%);
-            color: white;
-        }
-
-        .water-gradient {
-            background: linear-gradient(135deg, #0ea5e9 0%, #06b6d4 100%);
-            color: white;
-        }
-
-        .fish-gradient {
-            background: linear-gradient(135deg, #3b82f6 0%, #2563eb 100%);
-            color: white;
-        }
-
-        .bg-danger {
-            background: linear-gradient(135deg, #ef4444 0%, #b91c1c 100%) !important;
-            animation: shake 0.4s infinite !important;
-            box-shadow: 0 0 20px rgba(239, 68, 68, 0.8);
-            color: white !important;
-        }
-
-        @keyframes shake {
-            0% {
-                transform: translate(1px, 1px) rotate(0deg);
-            }
-
-            10% {
-                transform: translate(-2px, -2px) rotate(-1deg);
-            }
-
-            20% {
-                transform: translate(-3px, 0px) rotate(1deg);
-            }
-
-            30% {
-                transform: translate(3px, 2px) rotate(0deg);
-            }
-
-            40% {
-                transform: translate(1px, -1px) rotate(1deg);
-            }
-
-            50% {
-                transform: translate(-1px, 2px) rotate(-1deg);
-            }
-
-            60% {
-                transform: translate(-3px, 1px) rotate(0deg);
-            }
-
-            70% {
-                transform: translate(3px, 1px) rotate(-1deg);
-            }
-
-            80% {
-                transform: translate(-1px, -1px) rotate(1deg);
-            }
-
-            90% {
-                transform: translate(1px, 2px) rotate(0deg);
-            }
-
-            100% {
-                transform: translate(1px, -2px) rotate(-1deg);
-            }
-        }
-
-        .switch {
-            position: relative;
-            display: inline-block;
-            width: 46px;
-            height: 26px;
-        }
-
-        .switch input {
-            opacity: 0;
-            width: 0;
-            height: 0;
-        }
-
-        .slider {
-            position: absolute;
-            cursor: pointer;
-            top: 0;
-            left: 0;
-            right: 0;
-            bottom: 0;
-            background-color: #cbd5e1;
-            transition: .4s;
-            border-radius: 34px;
-        }
-
-        .slider:before {
-            position: absolute;
-            content: "";
-            height: 20px;
-            width: 20px;
-            left: 3px;
-            bottom: 3px;
-            background-color: white;
-            transition: .4s;
-            border-radius: 50%;
-            box-shadow: 0 2px 4px rgba(0, 0, 0, 0.2);
-        }
-
-        input:checked+.slider {
-            background-color: #10b981;
-        }
-
-        input:checked+.slider:before {
-            transform: translateX(20px);
-        }
-        /* Vertical Range Slider — mobile compact */
-        .v-slider-wrap { width: 36px; height: 96px; display: flex; align-items: center; justify-content: center; }
-        .v-slider { -webkit-appearance: none; appearance: none; width: 96px; height: 6px; background: #dde5ed; border-radius: 3px; outline: none; cursor: pointer; transform: rotate(-90deg); }
-        .v-slider::-webkit-slider-thumb { -webkit-appearance: none; width: 22px; height: 22px; border-radius: 50%; background: white; border: 3px solid #3b82f6; cursor: pointer; box-shadow: 0 2px 8px rgba(59,130,246,0.35); transition: box-shadow 0.15s; }
-        .v-slider::-webkit-slider-thumb:hover { box-shadow: 0 2px 14px rgba(59,130,246,0.55); }
-        .v-slider::-moz-range-thumb { width: 22px; height: 22px; border-radius: 50%; background: white; border: 3px solid #3b82f6; cursor: pointer; box-shadow: 0 2px 8px rgba(59,130,246,0.35); }
-        .v-slider-temp::-webkit-slider-thumb { border-color: #f97316; box-shadow: 0 2px 8px rgba(249,115,22,0.35); }
-        .v-slider-temp::-webkit-slider-thumb:hover { box-shadow: 0 2px 14px rgba(249,115,22,0.55); }
-        .v-slider-temp::-moz-range-thumb { border-color: #f97316; }
-        .v-slider-do::-webkit-slider-thumb { border-color: #06b6d4; box-shadow: 0 2px 8px rgba(6,182,212,0.35); }
-        .v-slider-do::-webkit-slider-thumb:hover { box-shadow: 0 2px 14px rgba(6,182,212,0.55); }
-        .v-slider-do::-moz-range-thumb { border-color: #06b6d4; }
-        /* Desktop: taller sliders */
+        /* ── cameras (user's sketch 2026-11-14): big view on the left (half the width), the others 2 × 2 on the right.
+              One grid; .is-main is the big view (a click on a small one swaps them, CSS only, streams stay open).
+              Phones: big view on top, the small ones 2 per row. More cameras: --rows: 3 on #cam-wall. ── */
+        .cam-wall { display: grid; gap: 12px; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+        .tile { position: relative; overflow: hidden; border-radius: 12px; background: oklch(22% .04 250); aspect-ratio: 4 / 3; cursor: pointer; outline: none; }
+        .tile:not(.is-main):hover, .tile:focus-visible { box-shadow: 0 0 0 2px #fff, 0 0 0 4px var(--primary); }
+        .tile.is-main { grid-column: 1 / -1; order: -1; cursor: default; }
         @media (min-width: 768px) {
-            .v-slider-wrap { height: 120px; }
-            .v-slider { width: 120px; }
+            .cam-wall { grid-template-columns: minmax(0, 2fr) repeat(2, minmax(0, 1fr)); grid-template-rows: repeat(var(--rows, 2), minmax(0, 1fr)); }
+            .tile.is-main { grid-column: 1; grid-row: 1 / -1; }
+            .tile:not(.is-main) { aspect-ratio: auto; }
+            /* main view ≤ (screen height − 392 px: header, title, summary cards), never under 300 px: a 1366×768 laptop also sees the panels below.
+               2.6667 = 4/3 (main view) × 2 (the main view is half the wall) */
+            .cam-wall { --cam-h: max(300px, calc(100vh - 392px)); max-width: calc(var(--cam-h) * 2.6667 + 24px); margin-inline: auto; }
         }
-        /* Sensor fault — gray card when sensor sends 0 for extended period */
-        .sensor-fault {
-            background: linear-gradient(135deg, #94a3b8 0%, #64748b 100%) !important;
-            color: white !important;
-            box-shadow: 0 4px 15px rgba(100,116,139,0.25) !important;
-            animation: none !important;
+        .tile > img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+        .tile-label {
+            position: absolute; top: 8px; left: 8px; z-index: 2;
+            display: inline-flex; align-items: center; gap: 6px; padding: 2px 8px; border-radius: 6px;
+            background: oklch(24% .05 250 / .6); color: #fff; font-size: 12px; font-weight: 500;
         }
-        /* Trend warning — card turns amber/orange (value still OK but trending toward breach) */
-        .amber-gradient {
-            background: linear-gradient(135deg, #f59e0b 0%, #d97706 100%) !important;
-            color: white !important;
-            animation: pulse-trend 2s ease-in-out infinite !important;
-            box-shadow: 0 0 22px rgba(245,158,11,0.55) !important;
+        .tile.is-main .tile-label { top: auto; bottom: 12px; left: 12px; padding: 4px 10px; font-size: 14px; }
+        .tile-zoom {
+            position: absolute; bottom: 8px; right: 8px; z-index: 2; width: 34px; height: 34px; border-radius: 9px;
+            display: grid; place-items: center; background: oklch(24% .05 250 / .55); color: #fff;
         }
-        @keyframes pulse-trend {
-            0%, 100% { box-shadow: 0 0 16px rgba(245,158,11,0.4); }
-            50%       { box-shadow: 0 0 32px rgba(245,158,11,0.75); }
+        .tile-zoom:hover { background: oklch(24% .05 250 / .85); }
+        .tile-zoom svg { width: 16px; height: 16px; }
+        .tile.is-main .tile-zoom { bottom: 12px; right: 12px; width: 38px; height: 38px; }
+        .tile-state { position: absolute; inset: 0; color: oklch(75% .03 245); font-size: 12px; font-weight: 500; }
+        .tile-state:not(.hidden) { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; }
+        .tile-state svg { width: 26px; height: 26px; }
+        .tile:not(.is-main) .tile-state { padding-top: 18px; }
+        @media (max-width: 639.98px) {
+            .tile:not(.is-main) .tile-label { top: 5px; left: 5px; padding: 1px 6px; font-size: 12px; gap: 4px; }
+            .tile:not(.is-main) .tile-zoom { width: 36px; height: 36px; bottom: 4px; right: 4px; }
+            .tile:not(.is-main) .tile-state svg { display: none; }
         }
+        .live-badge { display: inline-flex; align-items: center; gap: 5px; padding: 2px 12px; border-radius: 999px; background: oklch(51% .13 155); color: #fff; font-size: 12px; font-weight: 700; }
+        .live-badge::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: currentColor; animation: live 1.4s ease-in-out infinite; }
+        .live-badge.off { background: var(--secondary); color: var(--muted); }
+        .live-badge.off::before { animation: none; }
+        @keyframes live { 50% { opacity: .3; } }
+        .latest-img { width: 168px; aspect-ratio: 16 / 9; }
+        @media (max-width: 479.98px) { .latest-img { width: 116px; } }
+
+        /* people / history rows */
+        .hist-row { display: flex; align-items: center; gap: 10px; padding: 8px 10px; background: #fff; border-radius: 14px; box-shadow: var(--shadow-card); }
+        .hist-dot { width: 9px; height: 9px; border-radius: 50%; background: oklch(80% .02 240); flex-shrink: 0; }
+        .hist-dot.in { background: var(--success); }
+        .hist-av { width: 36px; height: 36px; border-radius: 50%; display: grid; place-items: center; flex-shrink: 0; background: var(--secondary); color: var(--secondary-fg); }
+        .hist-av svg { width: 18px; height: 18px; }
+        .reset-btn { min-height: 30px; }
+        @media (max-width: 767.98px) { .reset-btn { min-height: 40px; } }
+        .occ-chip { display: flex; align-items: center; gap: 10px; padding: 8px 14px 8px 10px; background: #fff; border-radius: 14px; box-shadow: var(--shadow-card); }
+        .occ-av { width: 36px; height: 36px; border-radius: 50%; display: grid; place-items: center; flex-shrink: 0; color: #fff; font-size: 13px; font-weight: 700; }
+        /* 人員與進出 text one step bigger (2026-11-27, user: guest / other info too small) */
+        .occ-name { font-size: 15px; font-weight: 700; line-height: 1.3; }
+        .occ-stay { font-size: 13px; line-height: 1.35; }
+        .occ-guests { font-size: 14px; font-weight: 700; line-height: 1.35; }
+        .people-panel .pill { font-size: 14px; padding: 3px 12px; }
+        .people-panel .reset-btn { font-size: 14px; }
+        .people-empty { font-size: 14px; }
+        .g-tag { padding: 2px 8px; border-radius: 6px; font-size: 13px; font-weight: 700; flex-shrink: 0; }
+        .g-who { font-size: 14px; }
+        .g-line { font-size: 13.5px; line-height: 1.4; }
+        .hist-name { font-size: 15px; font-weight: 600; }
+        .hist-when { font-size: 13px; }
+
+        /* 最新通知 rows */
+        .note { display: flex; align-items: center; gap: 10px; padding: 8px 10px; font-size: 14px; border-bottom: 1px solid var(--line); }
+        .note:last-child { border-bottom: 0; }
+        .note svg { width: 16px; height: 16px; flex-shrink: 0; }
+        .note-t { font-size: 13px; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+        .note-sub { font-size: 12px; color: var(--muted); }
+        .note.bad { background: var(--danger-soft); color: var(--danger-fg); border-radius: 10px; }
+        .note.bad .note-sub { color: inherit; opacity: .8; }
+        .note.warn { color: var(--warn-fg); }
+        .note.ok { color: var(--accent-fg); }
+        .note.info svg { color: var(--primary); }
+        .note.off { color: var(--muted); }
+
+        /* ── water quality: one card per tank (3 in a row when wide), 水溫 / pH / 溶氧 as three slots inside;
+              the state classes on each slot keep the names the scripts toggle ── */
+        .water { container-type: inline-size; }
+        .tank-grid { display: grid; gap: 14px; grid-template-columns: minmax(0, 1fr); }
+        @container (min-width: 940px) { .tank-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+        .tank-card {
+            position: relative; overflow: hidden; cursor: pointer; background: #fff; border: 1px solid var(--line);
+            border-radius: 16px; box-shadow: var(--shadow-card); transition: box-shadow .15s;
+        }
+        .tank-card:hover { box-shadow: 0 12px 32px -12px oklch(40% .1 240 / .32); }
+        .tank-head {
+            position: relative; display: flex; align-items: center; gap: 10px; padding: 12px 10px 24px 14px;
+            background: linear-gradient(135deg, oklch(95% .045 205), oklch(97.5% .03 160));
+        }
+        .tank-ic { width: 40px; height: 40px; border-radius: 50%; display: grid; place-items: center; flex-shrink: 0; background: #fff; color: var(--primary); box-shadow: var(--shadow-card); }
+        .tank-ic svg { width: 22px; height: 22px; }
+        .tank-chev { width: 16px; height: 16px; flex-shrink: 0; color: var(--muted); }
+        .tank-wave { position: absolute; left: 0; right: 0; bottom: -1px; width: 100%; height: 16px; pointer-events: none; }
+        .tank-metrics { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; padding: 2px 8px 10px; }
+        .metric {
+            border: 1px solid var(--line); border-radius: 12px; padding: 10px 4px 8px; text-align: center;
+            background: oklch(98.6% .008 230); container-type: inline-size; transition: background .2s, border-color .2s;
+        }
+        /* text one step bigger than 11-14 (user 2026-11-17: "ตัวหนังสือค่อนข้างเล็ก") */
+        .m-head { display: flex; align-items: center; justify-content: center; gap: 5px; font-size: 15px; font-weight: 700; color: var(--secondary-fg); }
+        .m-ic { width: 18px; height: 18px; flex-shrink: 0; color: var(--primary); }
+        .m-val { margin-top: 4px; font-size: 34px; font-weight: 900; line-height: 1.1; font-variant-numeric: tabular-nums; white-space: nowrap; }
+        .m-unit { margin-left: 2px; font-size: 14px; font-weight: 500; color: var(--muted); }
+        .m-pill { margin-top: 6px; display: flex; justify-content: center; }
+        .m-pill .pill { font-size: 13px; }
+        .m-sub { margin-top: 4px; font-size: 13px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+        .m-chart { display: block; width: 100%; height: 34px; margin-top: 6px; overflow: visible; }
+        .m-chart .mc-empty { font-size: 12px; }
+        .tank-head .text-base { font-size: 18px; }
+        .tank-head .text-xs, .tank-head .pill { font-size: 13px; }
+        .water > .mb-4 .text-xs { font-size: 13px; }
+        @container (max-width: 130px) {      /* narrow slot (≈ 1440 px screens, phones): smaller value and label */
+            .m-head { font-size: 14px; }
+            .m-val { font-size: 27px; }
+            .m-unit { font-size: 13px; }
+            .m-pill .pill { padding: 1px 7px; gap: 4px; font-size: 12px; }
+            .m-pill .pill::before { width: 6px; height: 6px; }
+        }
+        @container (max-width: 84px) {
+            .m-val { font-size: 22px; }
+            .m-ic { display: none; }
+        }
+        .plant-gradient, .fish-gradient, .water-gradient { }      /* normal (pH / 水溫 / 溶氧) */
+        .amber-gradient { background: var(--warn-soft) !important; border-color: oklch(86% .1 85) !important; }
+        .amber-gradient .m-val { color: var(--warn-fg); }
+        /* out of the ⚙ standard range (checkAlert → .bg-danger): red slot with a ring pulsing outwards, the value beats,
+           the status dot blinks, and the whole tank card gets a red frame (2026-11-17: stronger, the old 4-px ring was
+           hard to notice) */
+        .bg-danger { background: var(--danger-soft) !important; border-color: oklch(70% .15 25) !important; animation: danger-ring 1.4s ease-out infinite; }
+        .bg-danger .m-val { color: var(--danger); animation: danger-beat 1.4s ease-in-out infinite; }
+        .bg-danger .m-pill .pill::before { animation: live .7s ease-in-out infinite; }
+        @keyframes danger-ring { 0% { box-shadow: 0 0 0 0 oklch(58% .22 27 / .55); } 70%, 100% { box-shadow: 0 0 0 7px oklch(58% .22 27 / 0); } }
+        @keyframes danger-beat { 0%, 30%, 100% { transform: scale(1); } 15% { transform: scale(1.08); } }
+        .tank-card:has(.bg-danger) { border-color: oklch(72% .14 25); box-shadow: 0 0 0 1px oklch(72% .14 25), var(--shadow-card); }
+        .sensor-fault { background: oklch(97% .01 240) !important; border-color: var(--line) !important; animation: none !important; }
+        .sensor-fault .m-val { color: var(--muted); }
+
+        @media (prefers-reduced-motion: reduce) {
+            .bg-danger, .bg-danger .m-val, .bg-danger .m-pill .pill::before, .live-badge::before { animation: none; }
+            .sidebar { transition: none; }
+        }
+
+        /* camera on/off switch */
+        .switch { position: relative; display: inline-block; width: 40px; height: 22px; flex-shrink: 0; }
+        .switch input { opacity: 0; width: 0; height: 0; }
+        .slider { position: absolute; cursor: pointer; inset: 0; background-color: oklch(85% .02 240); transition: .25s; border-radius: 34px; }
+        .slider:before {
+            position: absolute; content: ""; height: 16px; width: 16px; left: 3px; bottom: 3px;
+            background-color: white; transition: .25s; border-radius: 50%; box-shadow: 0 1px 3px rgba(0, 0, 0, .2);
+        }
+        input:checked + .slider { background-color: var(--success); }
+        input:checked + .slider:before { transform: translateX(18px); }
+        input:focus-visible + .slider { outline: 2px solid var(--primary); outline-offset: 2px; }
+
+        /* ── 魚缸 N 標準範圍設定 — design "H" (user's pick 2026-11-17): a water column per metric in its own colour
+              (水溫 orange, pH blue, 溶氧 teal; dark versions in the THEME block). Water level = the tank's reading,
+              dashed lines = the standard range, − / + move one edge (hold = repeat). ── */
+        .rng {
+            --c: var(--primary); --c-soft: var(--secondary);
+            display: grid; justify-items: center; align-content: start; gap: 10px; padding: 14px 10px 12px;
+            background: var(--surface); border: 1px solid var(--line); border-radius: 16px; box-shadow: var(--shadow-card);
+        }
+        .rng[data-m="temp"] { --c: oklch(60% .17 48); --c-soft: oklch(95.5% .035 60); }
+        .rng[data-m="ph"] { --c: oklch(52% .16 250); --c-soft: oklch(95% .03 250); }
+        .rng[data-m="do"] { --c: oklch(54% .11 205); --c-soft: oklch(95% .03 205); }
+        .rng-head { display: flex; align-items: center; gap: 8px; }
+        .rng-ic { width: 34px; height: 34px; border-radius: 10px; display: grid; place-items: center; flex-shrink: 0; background: var(--c-soft); color: var(--c); }
+        .rng-ic svg { width: 18px; height: 18px; }
+        .rng-name { font-size: 15px; font-weight: 700; }
+        .rng-unit { font-size: 13px; color: var(--muted); }
+        .tube-step { display: grid; grid-template-columns: 2.4em 40px 4.2em 40px; align-items: center; gap: 6px; }
+        .tube-step > span { font-size: 13px; font-weight: 700; color: var(--muted); }
+        .tube-step button {
+            width: 40px; height: 40px; border-radius: 11px; border: 1px solid color-mix(in oklch, var(--c) 40%, var(--surface));
+            background: var(--c-soft); color: var(--c); font-size: 20px; font-weight: 700; line-height: 1; cursor: pointer;
+            touch-action: manipulation; user-select: none; -webkit-user-select: none;
+        }
+        .tube-step button:hover { border-color: var(--c); }
+        .tube-step button:active { transform: scale(.95); }
+        .tube-step button:focus-visible { outline: 2px solid var(--c); outline-offset: 2px; }
+        .tube-step output { text-align: center; font-size: 20px; font-weight: 900; font-variant-numeric: tabular-nums; }
+        .tube-wrap { display: grid; grid-template-columns: auto auto; gap: 6px; margin-left: -2.2em; }
+        .tube-scale { display: flex; flex-direction: column; justify-content: space-between; width: 2.2em; text-align: right; font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
+        .tube {
+            position: relative; width: 72px; height: 220px; overflow: hidden; border-radius: 36px 36px 16px 16px;
+            background: var(--secondary); border: 2px solid color-mix(in oklch, var(--c) 40%, var(--surface));
+        }
+        .tube .water { position: absolute; left: 0; right: 0; bottom: 0; height: calc(var(--pn, 0) * 100%); background: linear-gradient(180deg, color-mix(in oklch, var(--c) 55%, var(--surface)), var(--c)); transition: height .3s; }
+        .tube .band { position: absolute; left: 0; right: 0; bottom: calc(var(--p1, 0) * 100%); top: calc((1 - var(--p2, 1)) * 100%); border-top: 2px dashed var(--fg); border-bottom: 2px dashed var(--fg); background: color-mix(in oklch, var(--fg) 10%, transparent); }
+        .tube .lvl { position: absolute; left: 50%; bottom: calc(var(--pn, 0) * 100%); transform: translate(-50%, 50%); padding: 0 6px; border-radius: 6px; background: var(--surface); color: var(--fg); font-size: 12px; font-weight: 700; white-space: nowrap; font-variant-numeric: tabular-nums; }
+        .tube .lvl.none { bottom: 50%; }
+        .rng-note { margin-top: 12px; text-align: center; font-size: 12px; color: var(--muted); }
+        @media (max-width: 767.98px) { .tube { height: 170px; } }
+        @media (prefers-reduced-motion: reduce) { .tube .water { transition: none; } }
+
+        /* ── summary cards + notice filters (added 2026-11-16 by a teammate; restyled 2026-11-17 like the other pages'
+              cards: the teammate's colour layer "AQUATIC V3" was taken out — light / dark come from the THEME block) ── */
+        .command-strip { display: grid; gap: 12px; grid-template-columns: repeat(4, minmax(0, 1fr)); }
+        @media (max-width: 1100px) { .command-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+        .cmd-card {
+            --cat: var(--primary); --cat-soft: var(--secondary);
+            min-width: 0; padding: 14px 16px; background: var(--surface); border: 1px solid var(--line);
+            border-radius: 18px; box-shadow: var(--shadow-card);
+        }
+        .cmd-card[data-tone="ok"] { --cat: var(--accent-fg); --cat-soft: var(--accent); }
+        .cmd-card[data-tone="warn"] { --cat: var(--warn-fg); --cat-soft: var(--warn-soft); }
+        .cmd-card[data-tone="bad"] { --cat: var(--danger); --cat-soft: var(--danger-soft); border-color: oklch(84% .09 25); }
+        .cmd-label { display: flex; align-items: center; gap: 10px; font-size: 15px; font-weight: 700; color: var(--muted); }
+        .cmd-label svg { width: 36px; height: 36px; padding: 8px; border-radius: 12px; flex-shrink: 0; background: var(--cat-soft); color: var(--cat); }
+        .cmd-value { margin-top: 8px; font-size: 30px; font-weight: 900; line-height: 1.1; font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+        .cmd-meta { margin-top: 2px; font-size: 14px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+        .cmd-card[data-tone="warn"] .cmd-meta { color: var(--warn-fg); font-weight: 700; }
+        .cmd-card[data-tone="bad"] .cmd-meta { color: var(--danger-fg); font-weight: 700; }
+        @media (max-width: 767.98px) {
+            .cmd-card { padding: 12px; border-radius: 14px; }
+            .cmd-label svg { width: 32px; height: 32px; padding: 7px; border-radius: 10px; }
+            .cmd-value { font-size: 24px; }
+        }
+        .alert-toolbar { display: flex; flex-wrap: wrap; gap: 4px; padding: 4px; margin-bottom: 8px; border-radius: 12px; background: var(--secondary); }
+        .alert-filter { padding: 4px 12px; border-radius: 9px; font-size: 13px; font-weight: 700; color: var(--muted); transition: background .15s, color .15s; }
+        .alert-filter:hover { color: var(--fg); }
+        .alert-filter.is-active { background: var(--surface); color: var(--primary); box-shadow: 0 1px 4px oklch(40% .1 240 / .18); }
+        @media (max-width: 767.98px) { .alert-filter { min-height: 38px; padding: 5px 12px; } }
+        /* 24-h mini graphs (drawChart): colours come from classes, so the theme can switch them */
+        .m-chart .mc-band { fill: #10b981; opacity: .13; }
+        .m-chart .mc-empty { fill: #94a3b8; }
+        .m-chart .mc-line { fill: none; stroke: var(--c); stroke-width: 1.6; stroke-linejoin: round; stroke-linecap: round; }
+        .m-chart .mc-dot { fill: var(--c); stroke: var(--surface); stroke-width: 1.5; }
+        .m-chart .mc-ok { --c: #2563c4; }
+        .m-chart .mc-warn { --c: #d97706; }
+        .m-chart .mc-bad { --c: #dc2626; }
+        .m-chart .mc-off { --c: #94a3b8; }
     </style>
+    <!-- THEME:BEGIN — light / dark mode (2026-11-17). The SAME block sits in all 6 pages (index, tank, personnel,
+         history, login, register): change one, copy it to the others. Light = each page's own colours, untouched;
+         dark = only the overrides below (html[data-theme="dark"] …). The choice is kept per browser in
+         localStorage 'aq-theme' and set before the page is drawn, so there is no light flash. -->
+    <script>
+        (function () {
+            var t = null;
+            try { t = localStorage.getItem('aq-theme'); } catch (e) {}
+            document.documentElement.setAttribute('data-theme', t === 'dark' ? 'dark' : 'light');
+        })();
+        function syncThemeButtons() {
+            var dark = document.documentElement.getAttribute('data-theme') === 'dark';
+            document.querySelectorAll('.theme-toggle').forEach(function (b) {
+                b.setAttribute('aria-pressed', dark ? 'true' : 'false');
+                b.title = dark ? '切換為淺色模式' : '切換為深色模式';
+            });
+        }
+        function toggleTheme() {
+            var dark = document.documentElement.getAttribute('data-theme') !== 'dark';
+            document.documentElement.setAttribute('data-theme', dark ? 'dark' : 'light');
+            try { localStorage.setItem('aq-theme', dark ? 'dark' : 'light'); } catch (e) {}
+            syncThemeButtons();
+        }
+        document.addEventListener('DOMContentLoaded', syncThemeButtons);
+        // another open page of this site switched → follow it
+        window.addEventListener('storage', function (e) {
+            if (e.key !== 'aq-theme') return;
+            document.documentElement.setAttribute('data-theme', e.newValue === 'dark' ? 'dark' : 'light');
+            syncThemeButtons();
+        });
+    </script>
+    <style>
+        :root { --surface: #fff; --surface-2: oklch(98.6% .008 230); --surface-3: oklch(96% .012 235); }
+        .theme-toggle.icon-btn { margin-block: -6px; }      /* header button: the header keeps its 20-px text height */
+        @media (max-width: 767.98px) { .theme-toggle.icon-btn { margin-block: -10px; } }
+        .theme-toggle .ic-sun { display: none; }
+        html[data-theme="dark"] .theme-toggle .ic-sun { display: block; }
+        html[data-theme="dark"] .theme-toggle .ic-moon { display: none; }
+        .theme-fab {                       /* sign-in pages: no header, so a corner button */
+            position: fixed; top: 14px; right: 14px; z-index: 70; width: 40px; height: 40px; border-radius: 12px;
+            display: grid; place-items: center; background: var(--surface); color: var(--muted);
+            border: 1px solid var(--line); box-shadow: var(--shadow-card); cursor: pointer;
+        }
+        .theme-fab:hover { color: var(--fg); }
+        .theme-fab svg { width: 18px; height: 18px; }
+
+        /* ── dark ("dim" grey, 2026-11-17 user: "มืดเกินไป ให้เป็นเทาอ่อนๆ"): tokens ── */
+        html[data-theme="dark"] {
+            color-scheme: dark;
+            --bg: oklch(28.5% .012 255);
+            --fg: oklch(95% .006 250);
+            --muted: oklch(82% .014 250);
+            --line: oklch(46% .015 250);
+            --primary: oklch(82% .09 245);
+            --secondary: oklch(40% .016 250);
+            --secondary-fg: oklch(91% .025 240);
+            --accent: oklch(41% .05 160);
+            --accent-fg: oklch(89% .09 160);
+            --success: oklch(76% .13 155);
+            --warn-soft: oklch(42% .05 75);
+            --warn-fg: oklch(90% .09 80);
+            --danger: oklch(77% .15 25);
+            --danger-soft: oklch(41% .07 25);
+            --danger-fg: oklch(90% .06 25);
+            --shadow-card: 0 8px 24px -12px oklch(0% 0 0 / .45);
+            --surface: oklch(35.5% .013 252);
+            --surface-2: oklch(38.5% .014 252);
+            --surface-3: oklch(42% .015 252);
+        }
+        html[data-theme="dark"] body {
+            background:
+                radial-gradient(ellipse at 80% 0%, oklch(37% .035 180 / .35), transparent 50%),
+                radial-gradient(ellipse at 20% 100%, oklch(35% .03 240 / .5), transparent 60%),
+                var(--bg);
+        }
+
+        /* ── dark: shared frame (sidebar, header, cards) ── */
+        html[data-theme="dark"] .sidebar,
+        html[data-theme="dark"] .auth-brand { background: linear-gradient(180deg, oklch(30% .035 250), oklch(33% .035 238) 55%, oklch(36% .035 222)); }
+        html[data-theme="dark"] .nav-item:hover { background: oklch(40% .04 240); }
+        html[data-theme="dark"] .nav-item.active { background: linear-gradient(90deg, oklch(47% .07 228), oklch(50% .065 210)); }
+        html[data-theme="dark"] .icon-btn:hover { background: oklch(100% 0 0 / .09); }
+        html[data-theme="dark"] .panel { background: oklch(32% .013 252 / .94); }
+        html[data-theme="dark"] .item,
+        html[data-theme="dark"] .glass-card,
+        html[data-theme="dark"] .title-ic,
+        html[data-theme="dark"] .stat-card,
+        html[data-theme="dark"] .metric-card,
+        html[data-theme="dark"] .upd-pill,
+        html[data-theme="dark"] .hist-row,
+        html[data-theme="dark"] .occ-chip,
+        html[data-theme="dark"] .tank-card,
+        html[data-theme="dark"] .tank-ic,
+        html[data-theme="dark"] .sys-pill,
+        html[data-theme="dark"] .cam-btn,
+        html[data-theme="dark"] .input-field { background: var(--surface); }
+        html[data-theme="dark"] .time-btn.active { background: var(--surface-3); box-shadow: none; }
+        html[data-theme="dark"] .btn-page.active { background: oklch(52% .16 250); color: #fff; }
+        html[data-theme="dark"] .error-box { border-color: oklch(57% .1 25); }
+        html[data-theme="dark"] .success-box { border-color: oklch(56% .07 160); }
+
+        /* ── dark: home page ── */
+        html[data-theme="dark"] .sys-pill.warn { border-color: oklch(70% .1 80); }
+        html[data-theme="dark"] .sys-pill.off { border-color: var(--line); }
+        html[data-theme="dark"] .tile:not(.is-main):hover,
+        html[data-theme="dark"] .tile:focus-visible { box-shadow: 0 0 0 2px var(--bg), 0 0 0 4px var(--primary); }
+        html[data-theme="dark"] .hist-dot { background: oklch(58% .015 250); }
+        html[data-theme="dark"] .hist-dot.in { background: var(--success); }
+        html[data-theme="dark"] .tank-head { background: linear-gradient(135deg, oklch(39% .03 215), oklch(38.5% .028 170)); }
+        html[data-theme="dark"] .tank-wave path { fill: var(--surface); }
+        html[data-theme="dark"] .metric { background: var(--surface-2); }
+        html[data-theme="dark"] .amber-gradient { border-color: oklch(60% .08 80) !important; }
+        html[data-theme="dark"] .bg-danger,
+        html[data-theme="dark"] .metric-card.bg-danger { border-color: oklch(60% .12 25) !important; }
+        html[data-theme="dark"] .sensor-fault { background: var(--surface-2) !important; }
+        html[data-theme="dark"] .tile { background: oklch(22% .01 250); box-shadow: inset 0 0 0 1px var(--line); }
+        html[data-theme="dark"] input:not(:checked) + .slider { background-color: oklch(52% .015 250); }
+        html[data-theme="dark"] .rng[data-m="temp"] { --c: oklch(80% .12 55); --c-soft: oklch(43% .05 55); }
+        html[data-theme="dark"] .rng[data-m="ph"] { --c: oklch(82% .09 245); --c-soft: oklch(43% .05 250); }
+        html[data-theme="dark"] .rng[data-m="do"] { --c: oklch(82% .08 205); --c-soft: oklch(42% .045 205); }
+        html[data-theme="dark"] .tube { background: oklch(44% .016 250); }
+        html[data-theme="dark"] #guest-inside-badge { background: oklch(40.5% .05 250) !important; }
+        html[data-theme="dark"] .cmd-card[data-tone="bad"] { border-color: oklch(60% .12 25); }
+        html[data-theme="dark"] .alert-filter.is-active { box-shadow: none; }
+        html[data-theme="dark"] .m-chart .mc-band { fill: oklch(78% .13 155); opacity: .2; }
+        html[data-theme="dark"] .m-chart .mc-empty { fill: var(--muted); }
+        html[data-theme="dark"] .m-chart .mc-ok { --c: oklch(84% .09 245); }
+        html[data-theme="dark"] .m-chart .mc-warn { --c: oklch(87% .11 75); }
+        html[data-theme="dark"] .m-chart .mc-bad { --c: oklch(80% .13 25); }
+        html[data-theme="dark"] .m-chart .mc-off { --c: oklch(72% .015 250); }
+
+        /* ── dark: Tailwind colour classes used in the pages (neutrals → surfaces / text greys; tints → dim tints;
+              solid buttons and badges keep their colour) ── */
+        html[data-theme="dark"] .bg-white,
+        html[data-theme="dark"] .bg-white\/60,
+        html[data-theme="dark"] .bg-white\/70,
+        html[data-theme="dark"] .bg-white\/80,
+        html[data-theme="dark"] .hover\:bg-white:hover { background-color: var(--surface); }
+        html[data-theme="dark"] .bg-slate-50,
+        html[data-theme="dark"] .bg-slate-50\/50,
+        html[data-theme="dark"] .bg-slate-50\/60 { background-color: var(--surface-2); }
+        html[data-theme="dark"] .bg-slate-100,
+        html[data-theme="dark"] .hover\:bg-slate-100:hover,
+        html[data-theme="dark"] .disabled\:bg-slate-100:disabled { background-color: var(--surface-3); }
+        html[data-theme="dark"] .bg-slate-200,
+        html[data-theme="dark"] .hover\:bg-slate-200:hover { background-color: oklch(47% .015 250); }
+        html[data-theme="dark"] .bg-slate-300 { background-color: oklch(56% .015 250); }
+        html[data-theme="dark"] .bg-slate-400 { background-color: oklch(63% .015 250); }
+        html[data-theme="dark"] .text-slate-800,
+        html[data-theme="dark"] .text-slate-700,
+        html[data-theme="dark"] .hover\:text-slate-700:hover,
+        html[data-theme="dark"] .hover\:text-slate-600:hover { color: var(--fg); }
+        html[data-theme="dark"] .text-slate-600 { color: oklch(89% .01 250); }
+        html[data-theme="dark"] .text-slate-500 { color: var(--muted); }
+        html[data-theme="dark"] .text-slate-400,
+        html[data-theme="dark"] .text-slate-300 { color: oklch(80% .014 250); }
+        html[data-theme="dark"] .placeholder-slate-400::placeholder { color: oklch(72% .014 250); }
+        html[data-theme="dark"] .border-slate-100,
+        html[data-theme="dark"] .border-slate-100\/80,
+        html[data-theme="dark"] .border-slate-200 { border-color: var(--line); }
+        html[data-theme="dark"] .border-white { border-color: var(--surface); }
+
+        html[data-theme="dark"] .bg-blue-50 { background-color: oklch(40% .035 250); }
+        html[data-theme="dark"] .bg-blue-50\/30,
+        html[data-theme="dark"] .bg-blue-50\/40,
+        html[data-theme="dark"] .hover\:bg-blue-50\/30:hover,
+        html[data-theme="dark"] .hover\:bg-blue-50\/40:hover { background-color: oklch(65% .08 250 / .14); }
+        html[data-theme="dark"] .bg-blue-50\/70 { background-color: oklch(65% .08 250 / .2); }
+        html[data-theme="dark"] .bg-blue-100,
+        html[data-theme="dark"] .hover\:bg-blue-100:hover { background-color: oklch(44% .055 250); }
+        html[data-theme="dark"] .border-blue-100 { border-color: oklch(52% .055 250); }
+        html[data-theme="dark"] .text-blue-700,
+        html[data-theme="dark"] .text-blue-600,
+        html[data-theme="dark"] .hover\:text-blue-700:hover { color: oklch(88% .07 245); }
+        html[data-theme="dark"] .text-blue-500,
+        html[data-theme="dark"] .text-blue-400 { color: oklch(84% .09 245); }
+        html[data-theme="dark"] .focus\:ring-blue-100:focus { --tw-ring-color: oklch(65% .1 250 / .5); }
+
+        html[data-theme="dark"] .bg-red-50,
+        html[data-theme="dark"] .hover\:bg-red-50:hover { background-color: oklch(40% .055 25); }
+        html[data-theme="dark"] .bg-red-100,
+        html[data-theme="dark"] .hover\:bg-red-100:hover { background-color: oklch(44% .07 25); }
+        html[data-theme="dark"] .border-red-100,
+        html[data-theme="dark"] .border-red-200 { border-color: oklch(58% .1 25); }
+        html[data-theme="dark"] .text-red-700,
+        html[data-theme="dark"] .text-red-600,
+        html[data-theme="dark"] .hover\:text-red-600:hover { color: oklch(89% .07 25); }
+        html[data-theme="dark"] .text-red-500,
+        html[data-theme="dark"] .text-red-400 { color: oklch(83% .11 25); }
+
+        html[data-theme="dark"] .bg-amber-50,
+        html[data-theme="dark"] .bg-amber-100,
+        html[data-theme="dark"] .hover\:bg-amber-100:hover { background-color: oklch(42% .05 75); }
+        html[data-theme="dark"] .border-amber-200 { border-color: oklch(60% .08 80); }
+        html[data-theme="dark"] .text-amber-700,
+        html[data-theme="dark"] .text-amber-600,
+        html[data-theme="dark"] .hover\:text-amber-700:hover { color: oklch(91% .09 80); }
+        html[data-theme="dark"] .text-amber-500 { color: oklch(88% .11 75); }
+
+        html[data-theme="dark"] .bg-green-100 { background-color: oklch(41% .05 155); }
+        html[data-theme="dark"] .border-green-200 { border-color: oklch(57% .07 155); }
+        html[data-theme="dark"] .text-green-700,
+        html[data-theme="dark"] .text-green-600 { color: oklch(89% .09 155); }
+
+        html[data-theme="dark"] .bg-orange-50\/70,
+        html[data-theme="dark"] .bg-orange-100 { background-color: oklch(41% .05 55); }
+        html[data-theme="dark"] .border-orange-100 { border-color: oklch(55% .06 55); }
+        html[data-theme="dark"] .text-orange-700,
+        html[data-theme="dark"] .text-orange-500 { color: oklch(89% .08 55); }
+
+        html[data-theme="dark"] .bg-cyan-50\/70,
+        html[data-theme="dark"] .bg-cyan-100 { background-color: oklch(40% .04 210); }
+        html[data-theme="dark"] .border-cyan-100 { border-color: oklch(55% .05 210); }
+        html[data-theme="dark"] .text-cyan-700,
+        html[data-theme="dark"] .text-cyan-600,
+        html[data-theme="dark"] .text-cyan-500 { color: oklch(89% .06 210); }
+    </style>
+    <!-- THEME:END -->
 </head>
 
 <body>
 
-    <div class="ocean">
-        <svg class="fish-shadow" style="top:8%;width:175px;animation-duration:46s;animation-delay:0s;"
-            viewBox="0 0 550 290">
-            <path
-                d="M42,145 C68,100 130,74 175,72 C202,71 208,47 232,32 C250,18 270,16 286,28 C302,40 306,62 330,72 C358,82 378,108 398,122 L510,40 L458,145 L510,250 L398,168 C372,182 345,204 308,220 C268,238 215,248 175,242 C136,236 80,208 42,145 Z" />
-        </svg>
-        <svg class="fish-shadow" style="top:32%;width:245px;animation-duration:62s;animation-delay:-18s;"
-            viewBox="0 0 550 290">
-            <path
-                d="M42,145 C68,100 130,74 175,72 C202,71 208,47 232,32 C250,18 270,16 286,28 C302,40 306,62 330,72 C358,82 378,108 398,122 L510,40 L458,145 L510,250 L398,168 C372,182 345,204 308,220 C268,238 215,248 175,242 C136,236 80,208 42,145 Z" />
-        </svg>
-        <svg class="fish-shadow" style="top:58%;width:138px;animation-duration:41s;animation-delay:-30s;"
-            viewBox="0 0 550 290">
-            <path
-                d="M42,145 C68,100 130,74 175,72 C202,71 208,47 232,32 C250,18 270,16 286,28 C302,40 306,62 330,72 C358,82 378,108 398,122 L510,40 L458,145 L510,250 L398,168 C372,182 345,204 308,220 C268,238 215,248 175,242 C136,236 80,208 42,145 Z" />
-        </svg>
-        <svg class="fish-shadow" style="top:78%;width:198px;animation-duration:54s;animation-delay:-8s;"
-            viewBox="0 0 550 290">
-            <path
-                d="M42,145 C68,100 130,74 175,72 C202,71 208,47 232,32 C250,18 270,16 286,28 C302,40 306,62 330,72 C358,82 378,108 398,122 L510,40 L458,145 L510,250 L398,168 C372,182 345,204 308,220 C268,238 215,248 175,242 C136,236 80,208 42,145 Z" />
-        </svg>
-        <svg class="fish-shadow" style="top:22%;width:158px;animation-duration:50s;animation-delay:-24s;"
-            viewBox="0 0 550 290">
-            <path
-                d="M42,145 C68,100 130,74 175,72 C202,71 208,47 232,32 C250,18 270,16 286,28 C302,40 306,62 330,72 C358,82 378,108 398,122 L510,40 L458,145 L510,250 L398,168 C372,182 345,204 308,220 C268,238 215,248 175,242 C136,236 80,208 42,145 Z" />
-        </svg>
-        <svg class="fish-shadow" style="top:65%;width:118px;animation-duration:38s;animation-delay:-13s;"
-            viewBox="0 0 550 290">
-            <path
-                d="M42,145 C68,100 130,74 175,72 C202,71 208,47 232,32 C250,18 270,16 286,28 C302,40 306,62 330,72 C358,82 378,108 398,122 L510,40 L458,145 L510,250 L398,168 C372,182 345,204 308,220 C268,238 215,248 175,242 C136,236 80,208 42,145 Z" />
-        </svg>
-        <svg class="leaf-float" style="top:5%;left:8%;width:42px;animation-duration:11s;fill:rgba(16,185,129,0.22);"
-            viewBox="0 0 300 500">
-            <path d="M150,490 C90,450 30,370 25,270 C20,170 75,50 150,15 C225,50 280,170 275,270 C270,370 210,450 150,490 Z" />
-        </svg>
-        <svg class="leaf-float"
-            style="top:18%;left:14%;width:56px;animation-duration:14s;animation-delay:-4s;fill:rgba(6,182,212,0.18);"
-            viewBox="0 0 512 512">
-            <path
-                d="M256 20 C 356 20, 490 140, 490 256 C 490 372, 356 492, 256 492 C 156 492, 22 372, 22 256 C 22 140, 156 20, 256 20 Z" />
-        </svg>
-        <svg class="leaf-float"
-            style="top:30%;left:18%;width:36px;animation-duration:13s;animation-delay:-7s;fill:rgba(52,211,153,0.20);"
-            viewBox="0 0 300 500">
-            <path d="M150,490 C90,450 30,370 25,270 C20,170 75,50 150,15 C225,50 280,170 275,270 C270,370 210,450 150,490 Z" />
-        </svg>
-        <svg class="leaf-float"
-            style="top:44%;left:88%;width:48px;animation-duration:15s;animation-delay:-2s;fill:rgba(20,184,166,0.18);"
-            viewBox="0 0 512 512">
-            <path
-                d="M256 20 C 356 20, 490 140, 490 256 C 490 372, 356 492, 256 492 C 156 492, 22 372, 22 256 C 22 140, 156 20, 256 20 Z" />
-        </svg>
-        <svg class="leaf-float"
-            style="top:60%;left:12%;width:52px;animation-duration:12s;animation-delay:-9s;fill:rgba(16,185,129,0.20);"
-            viewBox="0 0 300 500">
-            <path d="M150,490 C90,450 30,370 25,270 C20,170 75,50 150,15 C225,50 280,170 275,270 C270,370 210,450 150,490 Z" />
-        </svg>
-        <svg class="leaf-float"
-            style="top:72%;left:80%;width:38px;animation-duration:16s;animation-delay:-5s;fill:rgba(6,182,212,0.18);"
-            viewBox="0 0 512 512">
-            <path
-                d="M256 20 C 356 20, 490 140, 490 256 C 490 372, 356 492, 256 492 C 156 492, 22 372, 22 256 C 22 140, 156 20, 256 20 Z" />
-        </svg>
-        <svg class="leaf-float"
-            style="top:82%;left:84%;width:44px;animation-duration:11s;animation-delay:-11s;fill:rgba(52,211,153,0.18);"
-            viewBox="0 0 300 500">
-            <path d="M150,490 C90,450 30,370 25,270 C20,170 75,50 150,15 C225,50 280,170 275,270 C270,370 210,450 150,490 Z" />
-        </svg>
-        <svg class="leaf-float"
-            style="top:90%;left:80%;width:50px;animation-duration:13s;animation-delay:-3s;fill:rgba(20,184,166,0.18);"
-            viewBox="0 0 512 512">
-            <path
-                d="M256 20 C 356 20, 490 140, 490 256 C 490 372, 356 492, 256 492 C 156 492, 22 372, 22 256 C 22 140, 156 20, 256 20 Z" />
-        </svg>
-        <svg class="leaf-float"
-            style="top:24%;left:86%;width:40px;animation-duration:14s;animation-delay:-6s;fill:rgba(16,185,129,0.20);"
-            viewBox="0 0 300 500">
-            <path d="M150,490 C90,450 30,370 25,270 C20,170 75,50 150,15 C225,50 280,170 275,270 C270,370 210,450 150,490 Z" />
-        </svg>
-        <svg class="leaf-float"
-            style="top:50%;left:18%;width:34px;animation-duration:12s;animation-delay:-8s;fill:rgba(6,182,212,0.16);"
-            viewBox="0 0 512 512">
-            <path
-                d="M256 20 C 356 20, 490 140, 490 256 C 490 372, 356 492, 256 492 C 156 492, 22 372, 22 256 C 22 140, 156 20, 256 20 Z" />
-        </svg>
-    </div>
-
-    <header class="glass-header sticky top-0 z-50 px-6 py-4 shadow-sm">
-        <div class="max-w-7xl mx-auto flex items-center justify-between gap-2">
-            <div class="flex items-center space-x-2 sm:space-x-4">
-                <div
-                    class="w-10 h-10 sm:w-12 sm:h-12 bg-blue-600 rounded-xl flex items-center justify-center text-white shadow-md">
-                    <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                        <path d="M2 12c5-5 15-5 20 0-5 5-15 5-20 0z" />
-                        <path d="M12 2v10M17 7l-5 5" />
-                    </svg>
-                </div>
-                <div>
-                    <h1 class="text-lg sm:text-2xl font-bold text-slate-800 leading-tight">AQUATIC</h1>
-                    <div class="text-xs font-medium text-slate-500 hidden sm:block">智慧監控系統</div>
-                </div>
-            </div>
-
-            <div class="flex items-center space-x-2 sm:space-x-6">
-                <div
-                    class="flex items-center space-x-2 bg-white/80 px-3 py-2 rounded-full shadow-sm border border-slate-100">
-                    <span class="text-sm font-semibold text-slate-700 flex items-center gap-1">
-                        📷 <span id="camera-status-text" class="hidden sm:inline">開啟</span>
-                    </span>
-                    <label class="switch">
-                        <input type="checkbox" checked id="camera-toggle">
-                        <span class="slider"></span>
-                    </label>
-                </div>
-
-                <div class="relative cursor-pointer">
-                    <span class="text-2xl">🔔</span>
-                    <span id="alert-badge"
-                        class="absolute -top-1 -right-1 w-5 h-5 bg-red-500 text-white text-[10px] flex items-center justify-center rounded-full font-bold shadow-md hidden">0</span>
-                </div>
-
-                <div class="text-right border-l pl-6 border-slate-300 hidden sm:block">
-                    <div id="clock-date" class="text-xs text-slate-500 font-medium"></div>
-                    <div id="clock-time" class="text-xl font-bold text-slate-800"></div>
-                </div>
+    <!-- ══ Sidebar (fixed; a drawer below 1024 px) — only pages that exist ══ -->
+    <aside id="sidebar" class="sidebar" aria-label="主選單">
+        <div class="flex items-center gap-2 px-5 py-6 shrink-0">
+            <span class="brand-mark" aria-hidden="true"><svg viewBox="20 22 160 238" fill="none" stroke="currentColor" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"><path d="M28 252 V102 A72 72 0 0 1 172 102 V252 Z"/><path d="M36 168 q8 -6 16 0 t16 0 t16 0 t16 0 t16 0 t16 0 t16 0 t16 0"/><path d="M100 168 V94"/><path d="M100 146 C92 129 78 117 62 114 C67 131 82 144 100 146 Z"/><path d="M100 124 C108 107 122 95 138 92 C133 109 118 122 100 124 Z"/><path d="M100 94 C91 84 91 72 100 62 C109 72 109 84 100 94 Z"/><path d="M72 212 C84 196 112 194 132 212 C112 230 84 228 72 212 Z"/><path d="M72 212 L58 200 Q63 212 58 224 Z"/></svg></span>
+            <div>
+                <div class="brand-word">Aquatic</div>
+                <div class="text-xs leading-tight opacity-90">Smart Aquaponics Lab<br>TCU</div>
             </div>
         </div>
-    </header>
+        <nav class="flex-1 min-h-0 overflow-y-auto px-3 space-y-1">
+            <a href="/" class="nav-item active" aria-current="page"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 21v-8a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v8"/><path d="M3 10a2 2 0 0 1 .709-1.528l7-6a2 2 0 0 1 2.582 0l7 6A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>首頁</a>
+            <a href="/personnel" class="nav-item"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><path d="M16 3.128a4 4 0 0 1 0 7.744"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><circle cx="9" cy="7" r="4"/></svg>人員管制管理</a>
+            <a href="/history" class="nav-item"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l4 2"/></svg>進出歷史紀錄</a>
+            <a href="/test" class="nav-item"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="8" height="4" x="8" y="2" rx="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><path d="m9 14 2 2 4-4"/></svg>進出測試</a>
+            <a href="/cameras" class="nav-item"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z"/><circle cx="12" cy="13" r="3"/></svg>攝影機設定</a>
+            <a href="/tank/1" class="nav-item"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22a7 7 0 0 0 7-7c0-2-1-3.9-3-5.5s-3.5-4-4-6.5c-.5 2.5-2 4.9-4 6.5C6 11.1 5 13 5 15a7 7 0 0 0 7 7z"/></svg>魚缸 1</a>
+            <a href="/tank/2" class="nav-item"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22a7 7 0 0 0 7-7c0-2-1-3.9-3-5.5s-3.5-4-4-6.5c-.5 2.5-2 4.9-4 6.5C6 11.1 5 13 5 15a7 7 0 0 0 7 7z"/></svg>魚缸 2</a>
+            <a href="/tank/3" class="nav-item"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22a7 7 0 0 0 7-7c0-2-1-3.9-3-5.5s-3.5-4-4-6.5c-.5 2.5-2 4.9-4 6.5C6 11.1 5 13 5 15a7 7 0 0 0 7 7z"/></svg>魚缸 3</a>
+            <div class="nav-sep"></div>
+            <a href="/register" class="nav-item" title="為新成員建立登入帳號"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M19 8v6"/><path d="M22 11h-6"/></svg>新增帳號</a>
+            <a href="/logout" class="nav-item" title="登出"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m16 17 5-5-5-5"/><path d="M21 12H9"/><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/></svg>登出</a>
+        </nav>
+        <div class="px-5 pt-4 pb-6 text-center shrink-0">
+            <div class="font-bold">慈濟大學</div>
+            <div class="text-xs opacity-90">TzuChi University</div>
+            <div class="mt-3 text-sm tracking-widest opacity-90">科技 × 永續 × 未來</div>
+        </div>
+    </aside>
+    <div id="nav-backdrop" class="backdrop hidden" onclick="toggleNav(false)"></div>
 
-    <main class="max-w-7xl mx-auto p-6 space-y-8 mt-4">
+    <div class="main-col">
+        <div class="px-4 pt-4 pb-8 lg:px-6 lg:pt-6">
 
-        <!-- กล้อง 4 ตัว 2x2 + Sidebar -->
-        <section class="grid grid-cols-1 xl:grid-cols-3 gap-4 items-stretch">
+            <!-- ══ header: breadcrumb · clock · alerts ══ -->
+            <header id="topbar" class="flex items-center gap-3">
+                <button type="button" class="menu-btn icon-btn -ml-1" onclick="toggleNav(true)" aria-label="開啟選單"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5h16"/><path d="M4 12h16"/><path d="M4 19h16"/></svg></button>
+                <div class="flex min-w-0 items-center gap-2 text-base font-medium t-muted">
+                    <svg class="w-5 h-5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 21v-8a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v8"/><path d="M3 10a2 2 0 0 1 .709-1.528l7-6a2 2 0 0 1 2.582 0l7 6A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>首頁 <span>/</span> <span style="color: var(--fg)">總覽</span>
+                </div>
+                <div class="ml-auto flex items-center gap-4 text-sm">
+                    <span class="flex items-center gap-2">
+                        <svg class="w-4 h-4 t-primary hidden md:block" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 2v4"/><path d="M16 2v4"/><rect width="18" height="18" x="3" y="4" rx="2"/><path d="M3 10h18"/></svg>
+                        <span id="clock-date" class="hidden md:inline"></span>
+                        <b id="clock-time" class="tabular-nums"></b>
+                    </span>
+                    <span class="relative" title="本頁的魚缸警報數">
+                        <svg class="w-5 h-5 t-primary" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10.268 21a2 2 0 0 0 3.464 0"/><path d="M3.262 15.326A1 1 0 0 0 4 17h16a1 1 0 0 0 .74-1.673C19.41 13.956 18 12.499 18 8A6 6 0 0 0 6 8c0 4.499-1.411 5.956-2.738 7.326"/></svg>
+                        <span id="alert-badge"
+                            class="absolute -right-1.5 -top-1.5 min-w-[16px] h-4 px-1 grid place-items-center rounded-full bg-red-600 text-white text-[11px] font-bold hidden">0</span>
+                    </span>
+                    <button type="button" class="theme-toggle icon-btn" onclick="toggleTheme()" aria-pressed="false" aria-label="深色模式" title="切換為深色模式"><svg class="ic-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg><svg class="ic-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/></svg></button>
+                </div>
+            </header>
 
-            <!-- กล้อง 2x2 -->
-            <div class="xl:col-span-2 grid grid-cols-2 gap-4">
+            <div class="mt-4 flex flex-wrap items-end justify-between gap-4">
+                <div class="flex min-w-0 items-center gap-3">
+                    <svg class="title-leaf" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 20A7 7 0 0 1 9.8 6.1C15.5 5 17 4.48 19 2c1 2 2 4.18 2 8 0 5.5-4.78 10-10 10Z"/><path d="M2 21c0-3 1.85-5.36 5.08-6C9.5 14.52 12 13 13 12"/></svg>
+                    <div class="min-w-0">
+                        <h1 class="text-3xl sm:text-4xl font-black">空間與系統總覽</h1>
+                        <p class="text-base t-muted">門禁、影像與水質的即時控制台</p>
+                    </div>
+                </div>
+                <span id="sys-pill" class="sys-pill off" title="攝影機 2–5 連線與魚缸感測資料">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 20A7 7 0 0 1 9.8 6.1C15.5 5 17 4.48 19 2c1 2 2 4.18 2 8 0 5.5-4.78 10-10 10Z"/><path d="M2 21c0-3 1.85-5.36 5.08-6C9.5 14.52 12 13 13 12"/></svg><span id="sys-pill-text">檢查中…</span><span class="dot"></span>
+                </span>
+            </div>
 
-                <!-- YOLO detection camera -->
-                <div class="glass-card rounded-3xl overflow-hidden shadow-xl border border-white/50">
-                    <div class="flex items-center justify-between px-4 py-2 bg-white/40">
-                        <span class="text-sm font-semibold text-slate-700 flex items-center gap-2">
-                            <span id="camera-badge" class="w-2 h-2 bg-red-500 rounded-full animate-pulse inline-block"></span>
-                            攝影機 1
-                            <span id="camera-status-text" class="text-slate-400 font-normal">開啟</span>
-                        </span>
-                        <label class="switch">
-                            <input type="checkbox" checked id="camera-toggle">
-                            <span class="slider"></span>
+            <section class="command-strip mt-4" aria-label="營運摘要">
+                <div id="cmd-occ-card" class="cmd-card" data-tone="off">
+                    <div class="cmd-label">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
+                        在室成員
+                    </div>
+                    <div id="cmd-occ-value" class="cmd-value">—</div>
+                    <div id="cmd-occ-meta" class="cmd-meta">等待門禁資料</div>
+                </div>
+                <div id="cmd-guest-card" class="cmd-card" data-tone="off">
+                    <div class="cmd-label">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M19 8v6"/><path d="M22 11h-6"/></svg>
+                        今日訪客
+                    </div>
+                    <div id="cmd-guest-value" class="cmd-value">—</div>
+                    <div id="cmd-guest-meta" class="cmd-meta">等待訪客資料</div>
+                </div>
+                <div id="cmd-cam-card" class="cmd-card" data-tone="off">
+                    <div class="cmd-label">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m16 13 5.223 3.482a.5.5 0 0 0 .777-.416V7.87a.5.5 0 0 0-.752-.432L16 10.5"/><rect x="2" y="6" width="14" height="12" rx="2"/></svg>
+                        攝影機連線
+                    </div>
+                    <div id="cmd-cam-value" class="cmd-value">— / 4</div>
+                    <div id="cmd-cam-meta" class="cmd-meta">攝影機 2–5</div>
+                </div>
+                <div id="cmd-water-card" class="cmd-card" data-tone="off">
+                    <div class="cmd-label">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22a7 7 0 0 0 7-7c0-2-1-3.9-3-5.5s-3.5-4-4-6.5c-.5 2.5-2 4.9-4 6.5C6 11.1 5 13 5 15a7 7 0 0 0 7 7z"/></svg>
+                        水質狀態
+                    </div>
+                    <div id="cmd-water-value" class="cmd-value">檢查中</div>
+                    <div id="cmd-water-meta" class="cmd-meta">等待感測資料</div>
+                </div>
+            </section>
+
+            <div class="top-grid mt-4">
+
+                <!-- ══ 即時監控 (+ 最新偵測成員) ══ -->
+                <section class="panel p-4 min-w-0">
+                    <div class="mb-3 flex flex-wrap items-center gap-3">
+                        <svg class="h-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m16 13 5.223 3.482a.5.5 0 0 0 .777-.416V7.87a.5.5 0 0 0-.752-.432L16 10.5"/><rect x="2" y="6" width="14" height="12" rx="2"/></svg>
+                        <h2 class="p-title">即時監控</h2>
+                        <span id="live-badge" class="live-badge">LIVE</span>
+                        <span class="hidden text-xs t-muted md:inline">點擊小畫面可切換為大畫面</span>
+                        <label class="ml-auto flex cursor-pointer select-none items-center gap-2 text-xs font-semibold t-muted" title="關閉 = 本頁不顯示影像（偵測照常進行）">
+                            <span class="camera-status-text">開啟</span>
+                            <span class="switch">
+                                <input type="checkbox" checked class="camera-toggle" aria-label="影像開關">
+                                <span class="slider"></span>
+                            </span>
                         </label>
                     </div>
-                    <div class="relative bg-slate-900 aspect-[4/3] flex items-center justify-center overflow-hidden">
-                        <img src="/video_feed" alt="即時影像" class="w-full h-full object-cover" id="live-feed">
-                        <div id="camera-off-msg" class="hidden text-white font-medium flex-col items-center justify-center absolute inset-0 bg-slate-900">
-                            <span class="text-4xl mb-2">📷</span>
-                            <span class="text-sm">攝影機已關閉</span>
+
+                    <!-- One tile per camera: big view + 2 × 2 small ones. A 6th camera = one more tile + style="--rows: 3". -->
+                    <div id="cam-wall" class="cam-wall">
+                        <!-- 攝影機 1 (overview, YOLO) -->
+                        <div id="cam-tile-1" class="tile is-main" data-cam="1" role="button" tabindex="0" title="攝影機 1">
+                            <span class="tile-label">
+                                <span id="camera-badge" class="w-1.5 h-1.5 bg-emerald-500 rounded-full inline-block"></span>
+                                攝影機 1
+                            </span>
+                            <img src="/video_feed" alt="攝影機 1 即時影像" id="live-feed">
+                            <div id="camera-off-msg" class="tile-state hidden"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m16 13 5.223 3.482a.5.5 0 0 0 .777-.416V7.87a.5.5 0 0 0-.752-.432L16 10.5"/><rect x="2" y="6" width="14" height="12" rx="2"/><path d="M2 2l20 20"/></svg><span>攝影機已關閉</span></div>
+                        </div>
+                        <!-- 攝影機 2 (logical 1) -->
+                        <div id="cam-tile-2" class="tile" data-cam="2" role="button" tabindex="0" title="攝影機 2">
+                            <span class="tile-label"><span id="dot-cam-1" class="w-2 h-2 rounded-full bg-slate-300 inline-block"></span>攝影機 2</span>
+                            <button type="button" onclick="event.stopPropagation(); openSurvModal(1)" class="tile-zoom" title="放大" aria-label="放大 攝影機 2"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 3h6v6"/><path d="m21 3-7 7"/><path d="m3 21 7-7"/><path d="M9 21H3v-6"/></svg></button>
+                            <img id="surv-feed-1" src="" alt="攝影機 2" class="hidden">
+                            <div id="surv-offline-1" class="tile-state"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m16 13 5.223 3.482a.5.5 0 0 0 .777-.416V7.87a.5.5 0 0 0-.752-.432L16 10.5"/><rect x="2" y="6" width="14" height="12" rx="2"/></svg><span>離線</span></div>
+                            <div id="surv-off-1" class="tile-state hidden"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m16 13 5.223 3.482a.5.5 0 0 0 .777-.416V7.87a.5.5 0 0 0-.752-.432L16 10.5"/><rect x="2" y="6" width="14" height="12" rx="2"/><path d="M2 2l20 20"/></svg><span>攝影機已關閉</span></div>
+                        </div>
+                        <!-- 攝影機 3 (logical 2) -->
+                        <div id="cam-tile-3" class="tile" data-cam="3" role="button" tabindex="0" title="攝影機 3">
+                            <span class="tile-label"><span id="dot-cam-2" class="w-2 h-2 rounded-full bg-slate-300 inline-block"></span>攝影機 3</span>
+                            <button type="button" onclick="event.stopPropagation(); openSurvModal(2)" class="tile-zoom" title="放大" aria-label="放大 攝影機 3"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 3h6v6"/><path d="m21 3-7 7"/><path d="m3 21 7-7"/><path d="M9 21H3v-6"/></svg></button>
+                            <img id="surv-feed-2" src="" alt="攝影機 3" class="hidden">
+                            <div id="surv-offline-2" class="tile-state"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m16 13 5.223 3.482a.5.5 0 0 0 .777-.416V7.87a.5.5 0 0 0-.752-.432L16 10.5"/><rect x="2" y="6" width="14" height="12" rx="2"/></svg><span>離線</span></div>
+                            <div id="surv-off-2" class="tile-state hidden"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m16 13 5.223 3.482a.5.5 0 0 0 .777-.416V7.87a.5.5 0 0 0-.752-.432L16 10.5"/><rect x="2" y="6" width="14" height="12" rx="2"/><path d="M2 2l20 20"/></svg><span>攝影機已關閉</span></div>
+                        </div>
+                        <!-- 攝影機 4 (logical 3) -->
+                        <div id="cam-tile-4" class="tile" data-cam="4" role="button" tabindex="0" title="攝影機 4">
+                            <span class="tile-label"><span id="dot-cam-3" class="w-2 h-2 rounded-full bg-slate-300 inline-block"></span>攝影機 4</span>
+                            <button type="button" onclick="event.stopPropagation(); openSurvModal(3)" class="tile-zoom" title="放大" aria-label="放大 攝影機 4"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 3h6v6"/><path d="m21 3-7 7"/><path d="m3 21 7-7"/><path d="M9 21H3v-6"/></svg></button>
+                            <img id="surv-feed-3" src="" alt="攝影機 4" class="hidden">
+                            <div id="surv-offline-3" class="tile-state"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m16 13 5.223 3.482a.5.5 0 0 0 .777-.416V7.87a.5.5 0 0 0-.752-.432L16 10.5"/><rect x="2" y="6" width="14" height="12" rx="2"/></svg><span>離線</span></div>
+                            <div id="surv-off-3" class="tile-state hidden"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m16 13 5.223 3.482a.5.5 0 0 0 .777-.416V7.87a.5.5 0 0 0-.752-.432L16 10.5"/><rect x="2" y="6" width="14" height="12" rx="2"/><path d="M2 2l20 20"/></svg><span>攝影機已關閉</span></div>
+                        </div>
+                        <!-- 攝影機 5 (logical 4) -->
+                        <div id="cam-tile-5" class="tile" data-cam="5" role="button" tabindex="0" title="攝影機 5">
+                            <span class="tile-label"><span id="dot-cam-4" class="w-2 h-2 rounded-full bg-slate-300 inline-block"></span>攝影機 5</span>
+                            <button type="button" onclick="event.stopPropagation(); openSurvModal(4)" class="tile-zoom" title="放大" aria-label="放大 攝影機 5"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 3h6v6"/><path d="m21 3-7 7"/><path d="m3 21 7-7"/><path d="M9 21H3v-6"/></svg></button>
+                            <img id="surv-feed-4" src="" alt="攝影機 5" class="hidden">
+                            <div id="surv-offline-4" class="tile-state"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m16 13 5.223 3.482a.5.5 0 0 0 .777-.416V7.87a.5.5 0 0 0-.752-.432L16 10.5"/><rect x="2" y="6" width="14" height="12" rx="2"/></svg><span>離線</span></div>
+                            <div id="surv-off-4" class="tile-state hidden"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m16 13 5.223 3.482a.5.5 0 0 0 .777-.416V7.87a.5.5 0 0 0-.752-.432L16 10.5"/><rect x="2" y="6" width="14" height="12" rx="2"/><path d="M2 2l20 20"/></svg><span>攝影機已關閉</span></div>
                         </div>
                     </div>
-                </div>
 
-                <!-- 攝影機 1 -->
-                <div class="glass-card rounded-3xl overflow-hidden shadow-xl border border-white/50">
-                    <div class="flex items-center justify-between px-4 py-2 bg-white/40">
-                        <span class="font-semibold text-slate-700 text-sm flex items-center gap-2">
-                            <span id="dot-cam-1" class="w-2 h-2 rounded-full bg-slate-300 inline-block"></span>
-                            攝影機 2
-                        </span>
-                        <button onclick="openSurvModal(1)" class="text-xs text-slate-400 hover:text-slate-600 transition px-2 py-1 rounded-lg hover:bg-white/60">⛶ 放大</button>
-                    </div>
-                    <div class="relative bg-slate-900 aspect-[4/3] flex items-center justify-center">
-                        <img id="surv-feed-1" src="" alt="攝影機 2" class="w-full h-full object-cover hidden">
-                        <div id="surv-offline-1" class="flex flex-col items-center gap-2 text-slate-400">
-                            <span class="text-3xl">📷</span>
-                            <span class="text-xs font-medium">離線</span>
+                    <!-- 最新偵測成員 -->
+                    <div class="mt-4 border-t sep pt-3">
+                        <div class="mb-2 flex items-center gap-2">
+                            <svg class="w-5 h-5 t-primary" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7V5a2 2 0 0 1 2-2h2"/><path d="M17 3h2a2 2 0 0 1 2 2v2"/><path d="M21 17v2a2 2 0 0 1-2 2h-2"/><path d="M7 21H5a2 2 0 0 1-2-2v-2"/><path d="M8 14s1.5 2 4 2 4-2 4-2"/><path d="M9 9h.01"/><path d="M15 9h.01"/></svg>
+                            <h3 class="text-[15px] font-bold">最新偵測成員</h3>
+                            <span id="latest-count-badge" class="pill off plain hidden"></span>
                         </div>
-                    </div>
-                </div>
-
-                <!-- 攝影機 2 -->
-                <div class="glass-card rounded-3xl overflow-hidden shadow-xl border border-white/50">
-                    <div class="flex items-center justify-between px-4 py-2 bg-white/40">
-                        <span class="font-semibold text-slate-700 text-sm flex items-center gap-2">
-                            <span id="dot-cam-2" class="w-2 h-2 rounded-full bg-slate-300 inline-block"></span>
-                            攝影機 3
-                        </span>
-                        <button onclick="openSurvModal(2)" class="text-xs text-slate-400 hover:text-slate-600 transition px-2 py-1 rounded-lg hover:bg-white/60">⛶ 放大</button>
-                    </div>
-                    <div class="relative bg-slate-900 aspect-[4/3] flex items-center justify-center">
-                        <img id="surv-feed-2" src="" alt="攝影機 3" class="w-full h-full object-cover hidden">
-                        <div id="surv-offline-2" class="flex flex-col items-center gap-2 text-slate-400">
-                            <span class="text-3xl">📷</span>
-                            <span class="text-xs font-medium">離線</span>
-                        </div>
-                    </div>
-                </div>
-
-                <!-- 攝影機 3 -->
-                <div class="glass-card rounded-3xl overflow-hidden shadow-xl border border-white/50">
-                    <div class="flex items-center justify-between px-4 py-2 bg-white/40">
-                        <span class="font-semibold text-slate-700 text-sm flex items-center gap-2">
-                            <span id="dot-cam-3" class="w-2 h-2 rounded-full bg-slate-300 inline-block"></span>
-                            攝影機 4
-                        </span>
-                        <button onclick="openSurvModal(3)" class="text-xs text-slate-400 hover:text-slate-600 transition px-2 py-1 rounded-lg hover:bg-white/60">⛶ 放大</button>
-                    </div>
-                    <div class="relative bg-slate-900 aspect-[4/3] flex items-center justify-center">
-                        <img id="surv-feed-3" src="" alt="攝影機 4" class="w-full h-full object-cover hidden">
-                        <div id="surv-offline-3" class="flex flex-col items-center gap-2 text-slate-400">
-                            <span class="text-3xl">📷</span>
-                            <span class="text-xs font-medium">離線</span>
-                        </div>
-                    </div>
-                </div>
-
-            </div>
-
-            <!-- Sidebar -->
-            <div class="flex flex-col gap-4">
-
-                <!-- สมาชิกที่ตรวจพบล่าสุด -->
-                <div class="glass-card rounded-3xl p-5 shadow-xl border border-white flex-1 flex flex-col">
-                    <h3 class="font-bold text-base text-slate-800 flex items-center gap-2 mb-3">
-                        <span>👁️</span><span>最新偵測成員</span>
-                        <span id="latest-count-badge" class="ml-auto text-xs bg-slate-200 text-slate-600 font-semibold px-2 py-0.5 rounded-full hidden"></span>
-                    </h3>
-                    <!-- Capture image (full scene) -->
-                    <div class="w-full rounded-xl overflow-hidden bg-slate-200 aspect-video mb-3 flex items-center justify-center relative flex-shrink-0">
-                        <img id="latest-capture-img" src="" alt="" class="w-full h-full object-cover hidden">
-                        <div id="latest-capture-placeholder" class="flex flex-col items-center gap-2 text-slate-400">
-                            <span class="text-3xl">🎥</span>
-                            <span class="text-xs font-medium">尚無偵測紀錄</span>
-                        </div>
-                    </div>
-                    <!-- Person list (supports multiple) -->
-                    <div id="latest-persons-list" class="flex-1 overflow-y-auto space-y-2 min-h-0">
-                        <div class="text-center text-slate-400 text-sm py-3">等待偵測...</div>
-                    </div>
-                </div>
-
-                <!-- 在室人員 -->
-                <div class="glass-card rounded-3xl p-4 shadow-xl border border-white">
-                    <div class="flex items-center gap-2 mb-2.5">
-                        <span class="text-base">🏠</span>
-                        <span class="font-bold text-sm text-slate-800">在室人員</span>
-                        <span id="occupant-count-badge"
-                              class="text-xs font-semibold px-2 py-0.5 rounded-full bg-green-100 text-green-700 hidden"></span>
-                        <span id="occupant-empty-badge"
-                              class="text-xs font-semibold px-2 py-0.5 rounded-full bg-slate-100 text-slate-500">空室</span>
-                        <button onclick="resetRoomState()"
-                                class="ml-auto text-[10px] px-2 py-0.5 rounded-lg bg-red-50 text-red-400 hover:bg-red-100 hover:text-red-600 border border-red-100 transition-colors"
-                                title="重置在室狀態">
-                            重置
-                        </button>
-                    </div>
-                    <div id="occupant-list" class="flex flex-wrap gap-2 min-h-[40px] items-center">
-                        <span class="text-slate-400 text-xs">尚無人員在室內</span>
-                    </div>
-                </div>
-
-                <!-- 出入紀錄 -->
-                <div class="glass-card rounded-3xl p-5 shadow-xl border border-white flex-1 flex flex-col">
-                    <h3 class="font-bold text-base text-slate-800 flex items-center gap-2 mb-3">
-                        <span>🚪</span><span>出入紀錄</span>
-                        <span id="room-history-count" class="ml-auto text-xs bg-cyan-100 text-cyan-700 font-semibold px-2 py-0.5 rounded-full hidden"></span>
-                    </h3>
-                    <div id="room-history-list" class="flex-1 overflow-y-auto min-h-0 max-h-[320px] divide-y divide-slate-100/80">
-                        <div class="flex items-center justify-center gap-2 text-slate-400 text-sm py-6">
-                            <span class="text-xl">🚪</span><span>尚無出入紀錄</span>
-                        </div>
-                    </div>
-                </div>
-
-                <!-- Buttons -->
-                <button class="w-full bg-slate-800 hover:bg-slate-900 text-white font-semibold py-3 px-4 rounded-2xl shadow-md transition flex items-center justify-center gap-2"
-                        onclick="window.location.href='/history'">
-                    <span class="text-lg">📅</span><span>查看人員進出歷史紀錄</span>
-                </button>
-                <button class="w-full bg-blue-700 hover:bg-blue-800 text-white font-semibold py-3 px-4 rounded-2xl shadow-md transition flex items-center justify-center gap-2"
-                        onclick="window.location.href='/personnel'">
-                    <span class="text-lg">👤</span><span>人員管制管理</span>
-                </button>
-
-            </div>
-
-        </section>
-
-        <!-- 各魚缸感測器數據 (3 缸 × 3 感測器 = 9 卡片) -->
-        <section>
-            <h2 class="text-xl font-bold text-slate-700 mb-4 flex items-center gap-2">🌊 <span>各魚缸感測器數據</span></h2>
-            <div class="grid grid-cols-1 md:grid-cols-3 gap-6">
-
-                <!-- 魚缸 1 -->
-                <div class="glass-card rounded-3xl p-5 shadow-xl border border-white/50 space-y-3 cursor-pointer hover:shadow-2xl transition-shadow duration-200"
-                    onclick="window.location.href='/tank/1'">
-                    <div class="flex items-center justify-between mb-1">
-                        <h3 class="font-bold text-lg text-slate-800">🐟 魚缸 1</h3>
-                        <div class="flex items-center gap-1">
-                            <span class="text-xs text-slate-400" id="update-time-1">--</span>
-                            <button onclick="openSettings(1,event)" class="w-7 h-7 flex items-center justify-center rounded-lg hover:bg-white/70 text-slate-400 hover:text-slate-600 transition" title="設定標準範圍">⚙️</button>
-                        </div>
-                    </div>
-                    <div id="card-ph-1" class="p-4 rounded-2xl plant-gradient shadow-md transition-all duration-300">
-                        <div class="flex justify-between items-center">
-                            <div class="text-3xl">🧪</div>
-                            <div class="text-right">
-                                <div class="text-2xl font-bold" id="val-ph-1">--</div>
-                                <div class="text-xs opacity-90" id="label-ph-1">pH（標準 6.5–7.5）</div>
+                        <div class="flex items-start gap-3">
+                            <div class="latest-img flex flex-shrink-0 items-center justify-center overflow-hidden rounded-xl bg-slate-100">
+                                <img id="latest-capture-img" src="" alt="最新偵測畫面（點擊看大圖）" title="點擊看大圖"
+                                     class="hidden h-full w-full cursor-zoom-in object-cover" onclick="if (this.src) window.open(this.src)">
+                                <div id="latest-capture-placeholder" class="flex flex-col items-center gap-1 text-xs text-slate-400">
+                                    <svg class="w-6 h-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m16 13 5.223 3.482a.5.5 0 0 0 .777-.416V7.87a.5.5 0 0 0-.752-.432L16 10.5"/><rect x="2" y="6" width="14" height="12" rx="2"/></svg><span>尚無偵測紀錄</span>
+                                </div>
+                            </div>
+                            <div id="latest-persons-list" class="grid min-w-0 flex-1 grid-cols-1 content-start gap-2 sm:grid-cols-2 max-h-[150px] overflow-y-auto p-1 -m-1">
+                                <div class="py-3 text-sm text-slate-400">等待偵測...</div>
                             </div>
                         </div>
                     </div>
-                    <div id="card-temp-1" class="p-4 rounded-2xl fish-gradient shadow-md transition-all duration-300">
-                        <div class="flex justify-between items-center">
-                            <div class="text-3xl">🌡️</div>
-                            <div class="text-right">
-                                <div class="text-2xl font-bold" id="val-temp-1">--</div>
-                                <div class="text-xs opacity-90" id="label-temp-1">°C（標準 22–27）</div>
-                            </div>
-                        </div>
-                    </div>
-                    <div id="card-do-1" class="p-4 rounded-2xl water-gradient shadow-md transition-all duration-300">
-                        <div class="flex justify-between items-center">
-                            <div class="text-3xl">💧</div>
-                            <div class="text-right">
-                                <div class="text-2xl font-bold" id="val-do-1">--</div>
-                                <div class="text-xs opacity-90" id="label-do-1">mg/L（標準 6.0–8.0）</div>
-                            </div>
-                        </div>
-                    </div>
-                </div>
+                </section>
 
-                <!-- 魚缸 2 -->
-                <div class="glass-card rounded-3xl p-5 shadow-xl border border-white/50 space-y-3 cursor-pointer hover:shadow-2xl transition-shadow duration-200"
-                    onclick="window.location.href='/tank/2'">
-                    <div class="flex items-center justify-between mb-1">
-                        <h3 class="font-bold text-lg text-slate-800">🐟 魚缸 2</h3>
-                        <div class="flex items-center gap-1">
-                            <span class="text-xs text-slate-400" id="update-time-2">--</span>
-                            <button onclick="openSettings(2,event)" class="w-7 h-7 flex items-center justify-center rounded-lg hover:bg-white/70 text-slate-400 hover:text-slate-600 transition" title="設定標準範圍">⚙️</button>
-                        </div>
-                    </div>
-                    <div id="card-ph-2" class="p-4 rounded-2xl plant-gradient shadow-md transition-all duration-300">
-                        <div class="flex justify-between items-center">
-                            <div class="text-3xl">🧪</div>
-                            <div class="text-right">
-                                <div class="text-2xl font-bold" id="val-ph-2">--</div>
-                                <div class="text-xs opacity-90" id="label-ph-2">pH（標準 6.5–7.5）</div>
-                            </div>
-                        </div>
-                    </div>
-                    <div id="card-temp-2" class="p-4 rounded-2xl fish-gradient shadow-md transition-all duration-300">
-                        <div class="flex justify-between items-center">
-                            <div class="text-3xl">🌡️</div>
-                            <div class="text-right">
-                                <div class="text-2xl font-bold" id="val-temp-2">--</div>
-                                <div class="text-xs opacity-90" id="label-temp-2">°C（標準 22–27）</div>
-                            </div>
-                        </div>
-                    </div>
-                    <div id="card-do-2" class="p-4 rounded-2xl water-gradient shadow-md transition-all duration-300">
-                        <div class="flex justify-between items-center">
-                            <div class="text-3xl">💧</div>
-                            <div class="text-right">
-                                <div class="text-2xl font-bold" id="val-do-2">--</div>
-                                <div class="text-xs opacity-90" id="label-do-2">mg/L（標準 6.0–8.0）</div>
-                            </div>
-                        </div>
-                    </div>
-                </div>
+                <div class="side-col min-w-0">
+                    <div class="side-inner">
 
-                <!-- 魚缸 3 -->
-                <div class="glass-card rounded-3xl p-5 shadow-xl border border-white/50 space-y-3 cursor-pointer hover:shadow-2xl transition-shadow duration-200"
-                    onclick="window.location.href='/tank/3'">
-                    <div class="flex items-center justify-between mb-1">
-                        <h3 class="font-bold text-lg text-slate-800">🐟 魚缸 3</h3>
-                        <div class="flex items-center gap-1">
-                            <span class="text-xs text-slate-400" id="update-time-3">--</span>
-                            <button onclick="openSettings(3,event)" class="w-7 h-7 flex items-center justify-center rounded-lg hover:bg-white/70 text-slate-400 hover:text-slate-600 transition" title="設定標準範圍">⚙️</button>
-                        </div>
-                    </div>
-                    <div id="card-ph-3" class="p-4 rounded-2xl plant-gradient shadow-md transition-all duration-300">
-                        <div class="flex justify-between items-center">
-                            <div class="text-3xl">🧪</div>
-                            <div class="text-right">
-                                <div class="text-2xl font-bold" id="val-ph-3">--</div>
-                                <div class="text-xs opacity-90" id="label-ph-3">pH（標準 6.5–7.5）</div>
+                        <!-- ══ 人員與進出 ══ -->
+                        <section class="panel people-panel p-4 min-w-0">
+                            <div class="mb-3 flex items-center gap-2">
+                                <svg class="h-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><path d="M16 3.128a4 4 0 0 1 0 7.744"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><circle cx="9" cy="7" r="4"/></svg>
+                                <h2 class="p-title">人員與進出</h2>
+                                <a href="/history" class="link-more ml-auto">查看詳情<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></svg></a>
                             </div>
-                        </div>
-                    </div>
-                    <div id="card-temp-3" class="p-4 rounded-2xl fish-gradient shadow-md transition-all duration-300">
-                        <div class="flex justify-between items-center">
-                            <div class="text-3xl">🌡️</div>
-                            <div class="text-right">
-                                <div class="text-2xl font-bold" id="val-temp-3">--</div>
-                                <div class="text-xs opacity-90" id="label-temp-3">°C（標準 22–27）</div>
-                            </div>
-                        </div>
-                    </div>
-                    <div id="card-do-3" class="p-4 rounded-2xl water-gradient shadow-md transition-all duration-300">
-                        <div class="flex justify-between items-center">
-                            <div class="text-3xl">💧</div>
-                            <div class="text-right">
-                                <div class="text-2xl font-bold" id="val-do-3">--</div>
-                                <div class="text-xs opacity-90" id="label-do-3">mg/L（標準 6.0–8.0）</div>
-                            </div>
-                        </div>
-                    </div>
-                </div>
 
-            </div>
-        </section>
+                            <!-- 在室人員 -->
+                            <div class="mb-2 flex flex-wrap items-center gap-2">
+                                <span class="sub-head">在室人員</span>
+                                <span id="occupant-count-badge" class="pill ok plain hidden"></span>
+                                <span id="occupant-empty-badge" class="pill off plain">空室</span>
+                                <button type="button" onclick="resetRoomState()"
+                                        class="reset-btn ml-auto rounded-lg border border-red-200 px-3 text-xs font-semibold text-red-700 transition-colors hover:bg-red-50"
+                                        title="重置在室狀態">重置</button>
+                            </div>
+                            <!-- 陌生人 still inside (door shadow guests, 2026-11-13) — shown only while one is in the room -->
+                            <div id="stranger-alert" class="mb-2 hidden rounded-xl border border-red-200 bg-red-50 px-3 py-2"></div>
+                            <div id="occupant-list" class="flex min-h-[36px] flex-wrap items-center gap-2 p-1 -m-1">
+                                <span class="people-empty text-slate-400">尚無人員在室內</span>
+                            </div>
 
-        <!-- 警報紀錄 -->
-        <section>
-            <div class="glass-card rounded-3xl p-6 shadow-xl space-y-4 border border-white">
-                <h3 class="font-bold text-xl text-slate-800 flex items-center gap-2">🚨 <span>最新警報紀錄</span></h3>
-                <div id="alert-list" class="space-y-3 h-48 overflow-y-auto pr-2">
-                    <div id="no-alert-msg"
-                        class="p-4 bg-slate-50 rounded-2xl border border-slate-100 text-slate-400 text-sm">
-                        尚無警報紀錄
+                            <!-- 今日訪客 (door shadow: 訪客 = came with / met a member, 陌生人 = alone); always shown while the
+                                 guest feature is on, "今日尚無訪客" when empty -->
+                            <div id="guest-section" class="mt-3 hidden border-t sep pt-3">
+                                <div class="mb-2 flex items-center gap-2">
+                                    <span class="sub-head">今日訪客</span>
+                                    <span id="guest-inside-badge" class="pill plain hidden" style="background: oklch(94% .04 250); color: var(--primary)"></span>
+                                    <button type="button" id="guest-reset-btn" onclick="resetGuests()"
+                                            class="reset-btn ml-auto hidden rounded-lg border border-red-200 px-3 text-xs font-semibold text-red-700 transition-colors hover:bg-red-50"
+                                            title="把仍在室內的訪客標記為已離開（不刪除今日紀錄）">重置</button>
+                                </div>
+                                <div id="guest-list" class="max-h-[150px] space-y-1.5 overflow-y-auto"></div>
+                            </div>
+
+                            <!-- 出入紀錄 (≥ 1360 px: fills the rest of the panel) -->
+                            <div class="history-wrap mt-3 border-t sep pt-3">
+                                <div class="mb-2 flex items-center gap-2">
+                                    <span class="sub-head">出入紀錄</span>
+                                    <span id="room-history-count" class="pill off plain hidden"></span>
+                                </div>
+                                <div id="room-history-list" class="max-h-[360px] space-y-2 overflow-y-auto p-1 -m-1">
+                                    <div class="py-6 text-center text-sm text-slate-400">尚無出入紀錄</div>
+                                </div>
+                            </div>
+                        </section>
+
+                        <!-- ══ 最新通知: tank alerts + camera changes seen on this page, guest arrivals / departures today ══ -->
+                        <section class="panel notice-panel p-4 min-w-0">
+                            <div class="mb-2 flex items-center gap-2">
+                                <svg class="h-ic bell-fill" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10.268 21a2 2 0 0 0 3.464 0"/><path d="M3.262 15.326A1 1 0 0 0 4 17h16a1 1 0 0 0 .74-1.673C19.41 13.956 18 12.499 18 8A6 6 0 0 0 6 8c0 4.499-1.411 5.956-2.738 7.326"/></svg>
+                                <h2 class="p-title">最新通知</h2>
+                                <span class="ml-auto text-xs t-muted">即時</span>
+                            </div>
+                            <div class="alert-toolbar" role="group" aria-label="通知分類">
+                                <button type="button" class="alert-filter is-active" data-alert-filter="all" aria-pressed="true" onclick="setAlertFilter('all')">全部</button>
+                                <button type="button" class="alert-filter" data-alert-filter="security" aria-pressed="false" onclick="setAlertFilter('security')">安全</button>
+                                <button type="button" class="alert-filter" data-alert-filter="water" aria-pressed="false" onclick="setAlertFilter('water')">水質</button>
+                                <button type="button" class="alert-filter" data-alert-filter="system" aria-pressed="false" onclick="setAlertFilter('system')">系統</button>
+                            </div>
+                            <div id="alert-list" class="max-h-[300px] overflow-y-auto">
+                                <div class="py-3 text-sm text-slate-400">目前沒有通知</div>
+                            </div>
+                        </section>
                     </div>
                 </div>
             </div>
-        </section>
 
-    </main>
+            <!-- ══ 魚菜共生水質: one card per tank (水溫 / pH / 溶氧 inside) ══ -->
+            <section class="panel water mt-4 p-4 sm:p-5">
+                <div class="mb-4 flex flex-wrap items-center gap-3">
+                    <svg class="h-ic t-success" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 20A7 7 0 0 1 9.8 6.1C15.5 5 17 4.48 19 2c1 2 2 4.18 2 8 0 5.5-4.78 10-10 10Z"/><path d="M2 21c0-3 1.85-5.36 5.08-6C9.5 14.52 12 13 13 12"/></svg>
+                    <h2 class="p-title">魚菜共生水質</h2>
+                    <span class="hidden text-xs t-muted sm:inline">近 24 小時趨勢 · 綠色帶 = 標準範圍 · 點擊看詳細</span>
+                    <span id="water-pill" class="pill off ml-auto">--</span>
+                </div>
+                <div class="tank-grid">
+                    <!-- 魚缸 1 -->
+                    <div class="tank-card" onclick="window.location.href='/tank/1'" title="魚缸 1 詳細資料">
+                        <div class="tank-head">
+                            <span class="tank-ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6.5 12c.94-3.46 4.94-6 8.5-6 3.56 0 6.06 2.54 7 6-.94 3.47-3.44 6-7 6s-7.56-2.53-8.5-6Z"/><path d="M18 12v.5"/><path d="M16 17.93a9.77 9.77 0 0 1 0-11.86"/><path d="M7 10.67C7 8 5.58 5.97 2.73 5.5c-1 1.5-1 5 .23 6.5-1.24 1.5-1.24 5-.23 6.5C5.58 18.03 7 16 7 13.33"/></svg></span>
+                            <div class="min-w-0 flex-1">
+                                <div class="flex flex-wrap items-center gap-2">
+                                    <span class="text-base font-bold">魚缸 1</span>
+                                    <span id="tank-pill-1" class="pill off">--</span>
+                                </div>
+                                <div class="mt-0.5 truncate text-xs t-muted" id="update-time-1">--</div>
+                            </div>
+                            <button type="button" onclick="openSettings(1,event)" class="icon-btn" title="設定標準範圍" aria-label="設定魚缸 1 標準範圍"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></svg></button>
+                            <svg class="tank-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg>
+                            <svg class="tank-wave" viewBox="0 0 300 16" preserveAspectRatio="none" aria-hidden="true">
+                                <path d="M0 9 C50 1 100 15 150 8 C200 1 250 14 300 7 V16 H0 Z" fill="#fff"/>
+                            </svg>
+                        </div>
+                        <div class="tank-metrics">
+                            <div id="card-temp-1" class="metric fish-gradient">
+                                <div class="m-head"><svg class="m-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 4v10.54a4 4 0 1 1-4 0V4a2 2 0 0 1 4 0Z"/></svg><span>水溫</span></div>
+                                <div class="m-val"><span id="val-temp-1">--</span><span class="m-unit">°C</span></div>
+                                <div class="m-pill"><span id="pill-temp-1" class="pill off">--</span></div>
+                                <div class="m-sub" id="label-temp-1">標準 22–27</div>
+                                <svg id="chart-temp-1" class="m-chart" aria-hidden="true"></svg>
+                            </div>
+                            <div id="card-ph-1" class="metric plant-gradient">
+                                <div class="m-head"><svg class="m-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2v6a2 2 0 0 0 .245.96l5.51 10.08A2 2 0 0 1 18 22H6a2 2 0 0 1-1.755-2.96l5.51-10.08A2 2 0 0 0 10 8V2"/><path d="M6.453 15h11.094"/><path d="M8.5 2h7"/></svg><span>pH</span></div>
+                                <div class="m-val"><span id="val-ph-1">--</span></div>
+                                <div class="m-pill"><span id="pill-ph-1" class="pill off">--</span></div>
+                                <div class="m-sub" id="label-ph-1">標準 6.5–7.5</div>
+                                <svg id="chart-ph-1" class="m-chart" aria-hidden="true"></svg>
+                            </div>
+                            <div id="card-do-1" class="metric water-gradient">
+                                <div class="m-head"><svg class="m-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12.8 19.6A2 2 0 1 0 14 16H2"/><path d="M17.5 8a2.5 2.5 0 1 1 2 4H2"/><path d="M9.8 4.4A2 2 0 1 1 11 8H2"/></svg><span>溶氧</span></div>
+                                <div class="m-val"><span id="val-do-1">--</span><span class="m-unit">mg/L</span></div>
+                                <div class="m-pill"><span id="pill-do-1" class="pill off">--</span></div>
+                                <div class="m-sub" id="label-do-1">標準 6–8</div>
+                                <svg id="chart-do-1" class="m-chart" aria-hidden="true"></svg>
+                            </div>
+                        </div>
+                    </div>
+                    <!-- 魚缸 2 -->
+                    <div class="tank-card" onclick="window.location.href='/tank/2'" title="魚缸 2 詳細資料">
+                        <div class="tank-head">
+                            <span class="tank-ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6.5 12c.94-3.46 4.94-6 8.5-6 3.56 0 6.06 2.54 7 6-.94 3.47-3.44 6-7 6s-7.56-2.53-8.5-6Z"/><path d="M18 12v.5"/><path d="M16 17.93a9.77 9.77 0 0 1 0-11.86"/><path d="M7 10.67C7 8 5.58 5.97 2.73 5.5c-1 1.5-1 5 .23 6.5-1.24 1.5-1.24 5-.23 6.5C5.58 18.03 7 16 7 13.33"/></svg></span>
+                            <div class="min-w-0 flex-1">
+                                <div class="flex flex-wrap items-center gap-2">
+                                    <span class="text-base font-bold">魚缸 2</span>
+                                    <span id="tank-pill-2" class="pill off">--</span>
+                                </div>
+                                <div class="mt-0.5 truncate text-xs t-muted" id="update-time-2">--</div>
+                            </div>
+                            <button type="button" onclick="openSettings(2,event)" class="icon-btn" title="設定標準範圍" aria-label="設定魚缸 2 標準範圍"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></svg></button>
+                            <svg class="tank-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg>
+                            <svg class="tank-wave" viewBox="0 0 300 16" preserveAspectRatio="none" aria-hidden="true">
+                                <path d="M0 9 C50 1 100 15 150 8 C200 1 250 14 300 7 V16 H0 Z" fill="#fff"/>
+                            </svg>
+                        </div>
+                        <div class="tank-metrics">
+                            <div id="card-temp-2" class="metric fish-gradient">
+                                <div class="m-head"><svg class="m-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 4v10.54a4 4 0 1 1-4 0V4a2 2 0 0 1 4 0Z"/></svg><span>水溫</span></div>
+                                <div class="m-val"><span id="val-temp-2">--</span><span class="m-unit">°C</span></div>
+                                <div class="m-pill"><span id="pill-temp-2" class="pill off">--</span></div>
+                                <div class="m-sub" id="label-temp-2">標準 22–27</div>
+                                <svg id="chart-temp-2" class="m-chart" aria-hidden="true"></svg>
+                            </div>
+                            <div id="card-ph-2" class="metric plant-gradient">
+                                <div class="m-head"><svg class="m-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2v6a2 2 0 0 0 .245.96l5.51 10.08A2 2 0 0 1 18 22H6a2 2 0 0 1-1.755-2.96l5.51-10.08A2 2 0 0 0 10 8V2"/><path d="M6.453 15h11.094"/><path d="M8.5 2h7"/></svg><span>pH</span></div>
+                                <div class="m-val"><span id="val-ph-2">--</span></div>
+                                <div class="m-pill"><span id="pill-ph-2" class="pill off">--</span></div>
+                                <div class="m-sub" id="label-ph-2">標準 6.5–7.5</div>
+                                <svg id="chart-ph-2" class="m-chart" aria-hidden="true"></svg>
+                            </div>
+                            <div id="card-do-2" class="metric water-gradient">
+                                <div class="m-head"><svg class="m-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12.8 19.6A2 2 0 1 0 14 16H2"/><path d="M17.5 8a2.5 2.5 0 1 1 2 4H2"/><path d="M9.8 4.4A2 2 0 1 1 11 8H2"/></svg><span>溶氧</span></div>
+                                <div class="m-val"><span id="val-do-2">--</span><span class="m-unit">mg/L</span></div>
+                                <div class="m-pill"><span id="pill-do-2" class="pill off">--</span></div>
+                                <div class="m-sub" id="label-do-2">標準 6–8</div>
+                                <svg id="chart-do-2" class="m-chart" aria-hidden="true"></svg>
+                            </div>
+                        </div>
+                    </div>
+                    <!-- 魚缸 3 -->
+                    <div class="tank-card" onclick="window.location.href='/tank/3'" title="魚缸 3 詳細資料">
+                        <div class="tank-head">
+                            <span class="tank-ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6.5 12c.94-3.46 4.94-6 8.5-6 3.56 0 6.06 2.54 7 6-.94 3.47-3.44 6-7 6s-7.56-2.53-8.5-6Z"/><path d="M18 12v.5"/><path d="M16 17.93a9.77 9.77 0 0 1 0-11.86"/><path d="M7 10.67C7 8 5.58 5.97 2.73 5.5c-1 1.5-1 5 .23 6.5-1.24 1.5-1.24 5-.23 6.5C5.58 18.03 7 16 7 13.33"/></svg></span>
+                            <div class="min-w-0 flex-1">
+                                <div class="flex flex-wrap items-center gap-2">
+                                    <span class="text-base font-bold">魚缸 3</span>
+                                    <span id="tank-pill-3" class="pill off">--</span>
+                                </div>
+                                <div class="mt-0.5 truncate text-xs t-muted" id="update-time-3">--</div>
+                            </div>
+                            <button type="button" onclick="openSettings(3,event)" class="icon-btn" title="設定標準範圍" aria-label="設定魚缸 3 標準範圍"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></svg></button>
+                            <svg class="tank-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg>
+                            <svg class="tank-wave" viewBox="0 0 300 16" preserveAspectRatio="none" aria-hidden="true">
+                                <path d="M0 9 C50 1 100 15 150 8 C200 1 250 14 300 7 V16 H0 Z" fill="#fff"/>
+                            </svg>
+                        </div>
+                        <div class="tank-metrics">
+                            <div id="card-temp-3" class="metric fish-gradient">
+                                <div class="m-head"><svg class="m-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 4v10.54a4 4 0 1 1-4 0V4a2 2 0 0 1 4 0Z"/></svg><span>水溫</span></div>
+                                <div class="m-val"><span id="val-temp-3">--</span><span class="m-unit">°C</span></div>
+                                <div class="m-pill"><span id="pill-temp-3" class="pill off">--</span></div>
+                                <div class="m-sub" id="label-temp-3">標準 22–27</div>
+                                <svg id="chart-temp-3" class="m-chart" aria-hidden="true"></svg>
+                            </div>
+                            <div id="card-ph-3" class="metric plant-gradient">
+                                <div class="m-head"><svg class="m-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2v6a2 2 0 0 0 .245.96l5.51 10.08A2 2 0 0 1 18 22H6a2 2 0 0 1-1.755-2.96l5.51-10.08A2 2 0 0 0 10 8V2"/><path d="M6.453 15h11.094"/><path d="M8.5 2h7"/></svg><span>pH</span></div>
+                                <div class="m-val"><span id="val-ph-3">--</span></div>
+                                <div class="m-pill"><span id="pill-ph-3" class="pill off">--</span></div>
+                                <div class="m-sub" id="label-ph-3">標準 6.5–7.5</div>
+                                <svg id="chart-ph-3" class="m-chart" aria-hidden="true"></svg>
+                            </div>
+                            <div id="card-do-3" class="metric water-gradient">
+                                <div class="m-head"><svg class="m-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12.8 19.6A2 2 0 1 0 14 16H2"/><path d="M17.5 8a2.5 2.5 0 1 1 2 4H2"/><path d="M9.8 4.4A2 2 0 1 1 11 8H2"/></svg><span>溶氧</span></div>
+                                <div class="m-val"><span id="val-do-3">--</span><span class="m-unit">mg/L</span></div>
+                                <div class="m-pill"><span id="pill-do-3" class="pill off">--</span></div>
+                                <div class="m-sub" id="label-do-3">標準 6–8</div>
+                                <svg id="chart-do-3" class="m-chart" aria-hidden="true"></svg>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </section>
+
+        </div>
+    </div>
 
     <!-- Surveillance Fullscreen Modal -->
     <div id="surv-modal" class="hidden fixed inset-0 z-[70] flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm" onclick="closeSurvModal()">
         <div class="relative w-full max-w-4xl" onclick="event.stopPropagation()">
             <div class="flex items-center justify-between mb-2">
-                <span id="surv-modal-title" class="text-white font-bold text-lg">📡 監控攝影機</span>
-                <button onclick="closeSurvModal()" class="text-white/70 hover:text-white text-2xl leading-none transition">✕</button>
+                <span id="surv-modal-title" class="text-white font-semibold text-base">攝影機</span>
+                <button onclick="closeSurvModal()" class="inline-flex h-9 w-9 items-center justify-center rounded-md border border-white/20 text-white/70 hover:text-white transition" aria-label="關閉"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="w-5 h-5" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg></button>
             </div>
             <img id="surv-modal-feed" src="" alt="Surveillance" class="w-full rounded-2xl shadow-2xl bg-slate-900">
         </div>
     </div>
 
     <!-- Settings Modal -->
-    <div id="settings-modal" class="hidden fixed inset-0 z-[60] flex items-center justify-center p-3 sm:p-4">
-        <div class="absolute inset-0 bg-black/30 backdrop-blur-sm" onclick="closeSettings()"></div>
-        <!-- Mobile: max-w-[310px] compact | Desktop: max-w-2xl 3-column -->
-        <div class="glass-card relative rounded-3xl p-4 md:p-6 w-full max-w-[310px] md:max-w-2xl shadow-2xl z-10 border border-white/70">
-            <div class="flex items-center justify-between mb-3 md:mb-5">
-                <h3 id="settings-title" class="font-bold text-base md:text-lg text-slate-800">⚙️ 標準範圍設定</h3>
-                <button onclick="closeSettings()" class="w-8 h-8 flex items-center justify-center rounded-full hover:bg-slate-100 text-slate-400 hover:text-slate-700 transition font-bold">✕</button>
+    <div id="settings-modal" class="hidden fixed inset-0 z-[80] flex justify-center overflow-y-auto p-3 sm:p-4">
+        <div class="fixed inset-0 bg-black/30 backdrop-blur-sm" onclick="closeSettings()"></div>
+        <!-- 魚缸 N 標準範圍設定 (⚙ on a tank card) — design "H" picked by the user 2026-11-17: one water column per
+             metric (water level = this tank's reading, dashed lines = the standard range), − / + move each edge -->
+        <div class="glass-card relative z-10 my-auto w-full max-w-[380px] md:max-w-3xl p-4 md:p-6">
+            <div class="mb-4 md:mb-5 flex items-start gap-3">
+                <span class="tank-ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6.5 12c.94-3.46 4.94-6 8.5-6 3.56 0 6.06 2.54 7 6-.94 3.47-3.44 6-7 6s-7.56-2.53-8.5-6Z"/><path d="M18 12v.5"/><path d="M16 17.93a9.77 9.77 0 0 1 0-11.86"/><path d="M7 10.67C7 8 5.58 5.97 2.73 5.5c-1 1.5-1 5 .23 6.5-1.24 1.5-1.24 5-.23 6.5C5.58 18.03 7 16 7 13.33"/></svg></span>
+                <div class="min-w-0 flex-1">
+                    <h3 id="settings-title" class="text-lg md:text-xl font-black">標準範圍設定</h3>
+                    <p class="text-sm t-muted">超出範圍時卡片變紅並發出通知 · <span id="settings-meta">儲存在伺服器，所有電腦共用</span></p>
+                </div>
+                <button type="button" onclick="closeSettings()" class="icon-btn" aria-label="關閉"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg></button>
             </div>
-
-            <!-- Mobile: vertical stack | Desktop: 3-column row -->
-            <div class="grid grid-cols-1 md:grid-cols-3 gap-2 md:gap-4">
-
-                <!-- pH -->
-                <div class="bg-blue-50/70 rounded-2xl p-3 md:p-4 border border-blue-100">
-                    <div class="text-xs md:text-sm font-semibold text-blue-700 mb-2 md:mb-3">🧪 pH 範圍</div>
-                    <div class="flex items-end justify-around">
-                        <div class="flex flex-col items-center gap-1">
-                            <span class="text-xs text-slate-400">最小</span>
-                            <div class="v-slider-wrap">
-                                <input type="range" class="v-slider" id="s-ph-min" min="0" max="14" step="0.1" oninput="liveUpdate('ph','min',this.value)">
-                            </div>
-                            <span class="text-sm font-bold text-blue-600 w-12 text-center" id="d-ph-min">6.5</span>
-                        </div>
-                        <div class="w-8 h-8 md:w-9 md:h-9 rounded-full bg-blue-100 flex items-center justify-center text-blue-500 text-xs font-bold self-center mb-5">pH</div>
-                        <div class="flex flex-col items-center gap-1">
-                            <span class="text-xs text-slate-400">最大</span>
-                            <div class="v-slider-wrap">
-                                <input type="range" class="v-slider" id="s-ph-max" min="0" max="14" step="0.1" oninput="liveUpdate('ph','max',this.value)">
-                            </div>
-                            <span class="text-sm font-bold text-blue-600 w-12 text-center" id="d-ph-max">7.5</span>
-                        </div>
-                    </div>
+            <div class="grid grid-cols-1 md:grid-cols-3 gap-3 md:gap-4">
+                <div class="rng" data-m="temp">
+                    <div class="rng-head"><span class="rng-ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 4v10.54a4 4 0 1 1-4 0V4a2 2 0 0 1 4 0Z"/></svg></span><span class="rng-name">水溫</span><span class="rng-unit">°C</span></div>
+                    <div class="tube-step"><span>最大</span><button type="button" data-tube="temp" data-side="max" data-d="-1" aria-label="水溫最大值減少">−</button><output id="d-temp-max">27.0</output><button type="button" data-tube="temp" data-side="max" data-d="1" aria-label="水溫最大值增加">+</button></div>
+                    <div class="tube-wrap"><div class="tube-scale" aria-hidden="true"><span data-top></span><span data-bot></span></div>
+                        <div class="tube" id="tube-temp" aria-hidden="true"><div class="water"></div><div class="band"></div><div class="lvl"></div></div></div>
+                    <div class="tube-step"><span>最小</span><button type="button" data-tube="temp" data-side="min" data-d="-1" aria-label="水溫最小值減少">−</button><output id="d-temp-min">22.0</output><button type="button" data-tube="temp" data-side="min" data-d="1" aria-label="水溫最小值增加">+</button></div>
+                    <span class="pill off" id="tube-state-temp">--</span>
+                    <input type="hidden" id="s-temp-min" value="22"><input type="hidden" id="s-temp-max" value="27">
                 </div>
-
-                <!-- Temperature -->
-                <div class="bg-orange-50/70 rounded-2xl p-3 md:p-4 border border-orange-100">
-                    <div class="text-xs md:text-sm font-semibold text-orange-700 mb-2 md:mb-3">🌡️ 溫度 (°C) 範圍</div>
-                    <div class="flex items-end justify-around">
-                        <div class="flex flex-col items-center gap-1">
-                            <span class="text-xs text-slate-400">最小</span>
-                            <div class="v-slider-wrap">
-                                <input type="range" class="v-slider v-slider-temp" id="s-temp-min" min="0" max="50" step="0.5" oninput="liveUpdate('temp','min',this.value)">
-                            </div>
-                            <span class="text-sm font-bold text-orange-500 w-12 text-center" id="d-temp-min">22</span>
-                        </div>
-                        <div class="w-8 h-8 md:w-9 md:h-9 rounded-full bg-orange-100 flex items-center justify-center text-orange-500 text-xs font-bold self-center mb-5">°C</div>
-                        <div class="flex flex-col items-center gap-1">
-                            <span class="text-xs text-slate-400">最大</span>
-                            <div class="v-slider-wrap">
-                                <input type="range" class="v-slider v-slider-temp" id="s-temp-max" min="0" max="50" step="0.5" oninput="liveUpdate('temp','max',this.value)">
-                            </div>
-                            <span class="text-sm font-bold text-orange-500 w-12 text-center" id="d-temp-max">27</span>
-                        </div>
-                    </div>
+                <div class="rng" data-m="ph">
+                    <div class="rng-head"><span class="rng-ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2v6a2 2 0 0 0 .245.96l5.51 10.08A2 2 0 0 1 18 22H6a2 2 0 0 1-1.755-2.96l5.51-10.08A2 2 0 0 0 10 8V2"/><path d="M6.453 15h11.094"/><path d="M8.5 2h7"/></svg></span><span class="rng-name">pH</span><span class="rng-unit"></span></div>
+                    <div class="tube-step"><span>最大</span><button type="button" data-tube="ph" data-side="max" data-d="-1" aria-label="pH最大值減少">−</button><output id="d-ph-max">7.5</output><button type="button" data-tube="ph" data-side="max" data-d="1" aria-label="pH最大值增加">+</button></div>
+                    <div class="tube-wrap"><div class="tube-scale" aria-hidden="true"><span data-top></span><span data-bot></span></div>
+                        <div class="tube" id="tube-ph" aria-hidden="true"><div class="water"></div><div class="band"></div><div class="lvl"></div></div></div>
+                    <div class="tube-step"><span>最小</span><button type="button" data-tube="ph" data-side="min" data-d="-1" aria-label="pH最小值減少">−</button><output id="d-ph-min">6.5</output><button type="button" data-tube="ph" data-side="min" data-d="1" aria-label="pH最小值增加">+</button></div>
+                    <span class="pill off" id="tube-state-ph">--</span>
+                    <input type="hidden" id="s-ph-min" value="6.5"><input type="hidden" id="s-ph-max" value="7.5">
                 </div>
-
-                <!-- DO -->
-                <div class="bg-cyan-50/70 rounded-2xl p-3 md:p-4 border border-cyan-100">
-                    <div class="text-xs md:text-sm font-semibold text-cyan-700 mb-2 md:mb-3">💧 溶氧量 (mg/L) 範圍</div>
-                    <div class="flex items-end justify-around">
-                        <div class="flex flex-col items-center gap-1">
-                            <span class="text-xs text-slate-400">最小</span>
-                            <div class="v-slider-wrap">
-                                <input type="range" class="v-slider v-slider-do" id="s-do-min" min="0" max="20" step="0.1" oninput="liveUpdate('do','min',this.value)">
-                            </div>
-                            <span class="text-sm font-bold text-cyan-600 w-12 text-center" id="d-do-min">6.0</span>
-                        </div>
-                        <div class="w-8 h-8 md:w-9 md:h-9 rounded-full bg-cyan-100 flex items-center justify-center text-cyan-500 text-xs font-bold self-center mb-5">DO</div>
-                        <div class="flex flex-col items-center gap-1">
-                            <span class="text-xs text-slate-400">最大</span>
-                            <div class="v-slider-wrap">
-                                <input type="range" class="v-slider v-slider-do" id="s-do-max" min="0" max="20" step="0.1" oninput="liveUpdate('do','max',this.value)">
-                            </div>
-                            <span class="text-sm font-bold text-cyan-600 w-12 text-center" id="d-do-max">8.0</span>
-                        </div>
-                    </div>
+                <div class="rng" data-m="do">
+                    <div class="rng-head"><span class="rng-ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12.8 19.6A2 2 0 1 0 14 16H2"/><path d="M17.5 8a2.5 2.5 0 1 1 2 4H2"/><path d="M9.8 4.4A2 2 0 1 1 11 8H2"/></svg></span><span class="rng-name">溶氧</span><span class="rng-unit">mg/L</span></div>
+                    <div class="tube-step"><span>最大</span><button type="button" data-tube="do" data-side="max" data-d="-1" aria-label="溶氧最大值減少">−</button><output id="d-do-max">8.0</output><button type="button" data-tube="do" data-side="max" data-d="1" aria-label="溶氧最大值增加">+</button></div>
+                    <div class="tube-wrap"><div class="tube-scale" aria-hidden="true"><span data-top></span><span data-bot></span></div>
+                        <div class="tube" id="tube-do" aria-hidden="true"><div class="water"></div><div class="band"></div><div class="lvl"></div></div></div>
+                    <div class="tube-step"><span>最小</span><button type="button" data-tube="do" data-side="min" data-d="-1" aria-label="溶氧最小值減少">−</button><output id="d-do-min">6.0</output><button type="button" data-tube="do" data-side="min" data-d="1" aria-label="溶氧最小值增加">+</button></div>
+                    <span class="pill off" id="tube-state-do">--</span>
+                    <input type="hidden" id="s-do-min" value="6"><input type="hidden" id="s-do-max" value="8">
                 </div>
-
             </div>
-            <button onclick="saveSettings()" class="mt-3 md:mt-5 w-full py-2.5 md:py-3 bg-gradient-to-r from-blue-500 to-cyan-500 text-white font-bold rounded-xl shadow-md hover:opacity-90 transition text-sm md:text-base">✓ 儲存設定</button>
+            <p class="rng-note">水位 = 這個魚缸的目前數值 · 虛線之間 = 標準範圍 · 按住 − / + 可連續調整</p>
+            <p id="settings-err" class="hidden mt-3 rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700" role="alert"></p>
+            <div class="mt-4 md:mt-5 flex gap-2 sm:gap-3">
+                <button type="button" onclick="closeSettings()" class="flex-1 bg-slate-100 hover:bg-slate-200 text-slate-600 font-semibold py-2.5 rounded-xl transition-colors text-sm">取消</button>
+                <button type="button" id="settings-save" onclick="saveSettings()" class="flex-1 bg-blue-600 hover:bg-blue-700 disabled:opacity-60 text-white font-semibold py-2.5 rounded-xl transition-colors text-sm shadow-sm">儲存設定</button>
+            </div>
         </div>
     </div>
 
     <script>
+        // --- 側邊選單（< 1024 px 為抽屜）---
+        function toggleNav(open) {
+            const sb = document.getElementById('sidebar');
+            const bd = document.getElementById('nav-backdrop');
+            if (!sb || !bd) return;
+            sb.classList.toggle('open', open);
+            bd.classList.toggle('hidden', !open);
+        }
+        document.addEventListener('keydown', e => { if (e.key === 'Escape') toggleNav(false); });
+        window.addEventListener('resize', () => { if (window.innerWidth >= 1024) toggleNav(false); });
+
+        // --- 圖示（線條圖示，與頁面其他圖示同一套）---
+        const ICON_PATHS = {
+            user: '<path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/>',
+            triangle: '<path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/><path d="M12 9v4"/><path d="M12 17h.01"/>',
+            check: '<circle cx="12" cy="12" r="10"/><path d="m9 12 2 2 4-4"/>',
+            info: '<circle cx="12" cy="12" r="10"/><path d="M12 16v-4"/><path d="M12 8h.01"/>',
+            minus: '<circle cx="12" cy="12" r="10"/><path d="M8 12h8"/>',
+            out: '<path d="m16 17 5-5-5-5"/><path d="M21 12H9"/><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/>',
+            video: '<path d="m16 13 5.223 3.482a.5.5 0 0 0 .777-.416V7.87a.5.5 0 0 0-.752-.432L16 10.5"/><rect x="2" y="6" width="14" height="12" rx="2"/>',
+        };
+        function svgIcon(name) {
+            return `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICON_PATHS[name] || ''}</svg>`;
+        }
+
+        // --- 大畫面切換：點小畫面 → 變大畫面。只改本頁版面（CSS），串流不重連；記在這台瀏覽器 ---
+        function setMainCam(n, remember = true) {
+            const tile = document.getElementById(`cam-tile-${n}`);
+            if (!tile || tile.classList.contains('is-main')) return;
+            document.querySelectorAll('#cam-wall .tile').forEach(t => t.classList.toggle('is-main', t === tile));
+            if (remember) { try { localStorage.setItem('mainCam', String(n)); } catch (_) {} }
+        }
+        document.querySelectorAll('#cam-wall .tile').forEach(t => {
+            t.addEventListener('click', () => setMainCam(t.dataset.cam));
+            t.addEventListener('keydown', e => {
+                if (e.target === t && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); setMainCam(t.dataset.cam); }
+            });
+        });
+        try { const m = localStorage.getItem('mainCam'); if (m) setMainCam(m, false); } catch (_) {}
+
+        // --- 伺服器時間 ---
+        // Flask 把資料庫的本地時間送成 "Mon, 26 Oct 2026 03:10:42 GMT"；直接 new Date() 會被當成 UTC → 台灣多 8 小時
+        const MONTHS = 'JanFebMarAprMayJunJulAugSepOctNovDec';
+        function parseServerTime(s) {
+            if (!s) return null;
+            const m = /(\d{1,2}) ([A-Z][a-z]{2}) (\d{4}) (\d{1,2}):(\d{2}):(\d{2})/.exec(s);
+            if (m) return new Date(+m[3], MONTHS.indexOf(m[2]) / 3, +m[1], +m[4], +m[5], +m[6]);
+            const d = new Date(String(s).replace(/\//g, '-').replace(' ', 'T'));
+            return isNaN(d) ? null : d;
+        }
+        function fmtWhen(d, withSec) {
+            if (!d) return '';
+            const p = n => String(n).padStart(2, '0');
+            const t = `${p(d.getHours())}:${p(d.getMinutes())}` + (withSec ? `:${p(d.getSeconds())}` : '');
+            return d.toDateString() === new Date().toDateString() ? t : `${d.getMonth() + 1}/${d.getDate()} ${t}`;
+        }
+
+        // --- 最新通知：本頁看到的魚缸警報、攝影機斷線/恢復，加上今日訪客進出（全部是已有的資料）---
+        const pageNotices = [];
+        const survSeen = {};
+        const NOTE_ICON = { bad: 'triangle', warn: 'triangle', ok: 'check', info: 'info', off: 'minus' };
+        const EMOJI_ICON = { '📷': 'video', '🚪': 'out' };
+        let activeAlertFilter = 'all';
+
+        function setAlertFilter(cat) {
+            activeAlertFilter = cat;
+            document.querySelectorAll('[data-alert-filter]').forEach(btn => {
+                const on = btn.dataset.alertFilter === cat;
+                btn.classList.toggle('is-active', on);
+                btn.setAttribute('aria-pressed', on ? 'true' : 'false');
+            });
+            renderNotices();
+        }
+
+        function noticeCategoryFor(icon, title) {
+            const s = String(title || '');
+            if (/魚缸|pH|溫度|溶氧|水質|感測器/.test(s)) return 'water';
+            if (/訪客|陌生人/.test(s)) return 'security';
+            return 'system';
+        }
+
+        function pushNotice(kind, icon, title, sub, category) {
+            pageNotices.unshift({
+                ts: Date.now(), kind, icon, title, sub: sub || '',
+                cat: category || noticeCategoryFor(icon, title),
+            });
+            if (pageNotices.length > 40) pageNotices.pop();
+            renderNotices();
+        }
+
+        function renderNotices() {
+            const list = document.getElementById('alert-list');
+            if (!list) return;
+            const items = pageNotices.slice();
+            let guests = [];
+            try { guests = lastGuestsData || []; } catch (_) {}
+            for (const g of guests) {
+                const stranger = g.label === 'stranger';
+                const who = stranger ? '陌生人' : '訪客';
+                const tin = guestMs(g.in_ts, g.in);
+                if (tin) items.push({ ts: tin, kind: stranger ? 'bad' : 'info', icon: '', cat: 'security',
+                                      title: `${who}進入實驗室`,
+                                      sub: stranger ? '無成員同行' : ((g.with || []).length ? `與 ${g.with.join('、')}` : '') });
+                const tout = g.out ? guestMs(g.out_ts, g.out) : null;
+                if (tout) items.push({ ts: tout, kind: 'off', icon: '🚪', cat: 'security', title: `${who}離開${g.out_est ? '（時間為估計）' : ''}`, sub: '' });
+            }
+            items.sort((a, b) => b.ts - a.ts);
+            const visible = activeAlertFilter === 'all' ? items : items.filter(n => n.cat === activeAlertFilter);
+            const emptyText = activeAlertFilter === 'all' ? '目前沒有通知' : '此分類沒有通知';
+            setHtml(list, visible.length ? visible.slice(0, 12).map(n => {
+                const full = n.title + (n.sub ? ` · ${n.sub}` : '');
+                return `<div class="note ${n.kind}" title="${escHtml(full)}">${svgIcon(EMOJI_ICON[n.icon] || NOTE_ICON[n.kind] || 'info')}`
+                    + `<span class="note-t">${fmtWhen(new Date(n.ts))}</span>`
+                    + `<span class="min-w-0 flex-1 truncate">${escHtml(n.title)}${n.sub ? `<span class="note-sub"> · ${escHtml(n.sub)}</span>` : ''}</span></div>`;
+            }).join('') : `<div class="text-slate-400 text-sm py-3">${emptyText}</div>`);
+        }
+
+        // --- 魚缸：每項的狀態標籤、整缸狀態、近 24 小時小圖（/api/sensor-history，與 tank.html 同一支）---
+        const HIST_KEYS = { ph: 'pH', temp: 'Temperature_C', do: 'DO_mgl' };
+        const STATE_RANK = { ok: 0, off: 1, warn: 2, bad: 3 };
+        const tankStale = {}, tankLastTs = {}, tankHist = {};
+        // reads the state classes the alert code below sets (bg-danger / amber-gradient / sensor-fault)
+        function metricState(tid, s) {
+            const card = document.getElementById(`card-${s}-${tid}`);
+            if (!card) return ['off', '--'];
+            const v = parseFloat(document.getElementById(`val-${s}-${tid}`)?.innerText);
+            const r = loadRanges(tid)[s];
+            if (tankStale[tid]) return ['off', '離線'];
+            if (card.classList.contains('sensor-fault')) return ['off', '感測器異常'];
+            if (isNaN(v)) return ['off', '無資料'];
+            if (card.classList.contains('bg-danger')) return ['bad', v > r[1] ? '偏高' : '偏低'];
+            if (card.classList.contains('amber-gradient')) return ['warn', v > (r[0] + r[1]) / 2 ? '接近上限' : '接近下限'];
+            return ['ok', '正常'];
+        }
+        function updateTankStatus(tid) {
+            let worst = 'ok';
+            ['ph', 'temp', 'do'].forEach(s => {
+                const [cls, txt] = metricState(tid, s);
+                const pill = document.getElementById(`pill-${s}-${tid}`);
+                if (pill) { pill.className = `pill ${cls}`; pill.textContent = txt; }
+                if (STATE_RANK[cls] > STATE_RANK[worst]) worst = cls;
+                drawChart(tid, s, cls);
+            });
+            const tp = document.getElementById(`tank-pill-${tid}`);
+            if (tp) {
+                tp.className = `pill ${worst}`;
+                tp.textContent = tankStale[tid] ? '離線' : { ok: '正常', warn: '注意', bad: '異常', off: '感測器異常' }[worst];
+            }
+            updateWaterPill();
+        }
+        // [state, text, extra] for the whole water section; null before the first reading
+        function waterState() {
+            const ids = [1, 2, 3].filter(t => t in tankStale);
+            if (!ids.length) return null;
+            const has = c => ids.some(t => document.getElementById(`tank-pill-${t}`)?.classList.contains(c));
+            if (ids.length === 3 && ids.every(t => tankStale[t])) {
+                const last = Math.max(0, ...ids.map(t => tankLastTs[t] || 0));
+                return ['off', '水質資料離線', last ? ` · 最後 ${fmtWhen(new Date(last))}` : ''];
+            }
+            if (has('bad')) return ['bad', '水質異常', ''];
+            if (has('warn')) return ['warn', '水質注意', ''];
+            if (has('off')) return ['off', '部分魚缸離線', ''];
+            return ['ok', '水質正常', ''];
+        }
+        function updateWaterPill() {
+            const pill = document.getElementById('water-pill');
+            const w = waterState();
+            if (pill && w) { pill.className = `pill ${w[0]} ml-auto`; pill.textContent = w[1] + w[2]; }
+            updateSysPill();
+        }
+        function setCmd(prefix, value, meta, tone) {
+            const card = document.getElementById(`cmd-${prefix}-card`);
+            const v = document.getElementById(`cmd-${prefix}-value`);
+            const m = document.getElementById(`cmd-${prefix}-meta`);
+            if (!card || !v || !m) return;
+            card.dataset.tone = tone || 'off';
+            if (v.textContent !== value) v.textContent = value;
+            if (m.textContent !== meta) m.textContent = meta;
+        }
+        function updateCommandStrip() {
+            if (!document.getElementById('cmd-occ-value')) return;
+            let occ = [], guests = [], online = {};
+            try { occ = Array.isArray(lastOccupantsData) ? lastOccupantsData : []; } catch (_) {}
+            try { guests = Array.isArray(lastGuestsData) ? lastGuestsData : []; } catch (_) {}
+            try { online = survOnline || {}; } catch (_) {}
+
+            const inside = guests.filter(g => g.inside);
+            const guestsIn = inside.filter(g => g.label !== 'stranger').length;
+            const strangersIn = inside.filter(g => g.label === 'stranger').length;
+            const guestTotal = guests.filter(g => g.label !== 'stranger').length;
+            const strangerTotal = guests.filter(g => g.label === 'stranger').length;
+
+            const occMeta = (guestsIn || strangersIn)
+                ? `${guestsIn} 訪客 · ${strangersIn} 陌生人`
+                : '目前無訪客';
+            setCmd('occ', String(occ.length), occMeta,
+                strangersIn ? 'bad' : occ.length ? 'ok' : 'off');
+
+            const guestTotalAll = guestTotal + strangerTotal;
+            const guestMeta = guestTotalAll
+                ? `在室 ${inside.length} 人 · 累計陌生人 ${strangerTotal}`
+                : '今日尚無訪客';
+            setCmd('guest', String(guestTotalAll), guestMeta,
+                strangersIn ? 'bad' : guestTotalAll ? 'ok' : 'off');
+
+            const onlineCount = [1, 2, 3, 4].filter(id => online[id]).length;
+            setCmd('cam', `${onlineCount} / 4`, '攝影機 2–5 上線',
+                onlineCount === 4 ? 'ok' : onlineCount ? 'warn' : 'off');
+
+            const w = waterState();
+            setCmd('water', w ? w[1] : '檢查中',
+                w ? (w[2] ? w[2].replace(/^ · /, '') : '3 座魚缸 · 24 小時趨勢') : '等待感測資料',
+                w ? w[0] : 'off');
+        }
+        // title-row pill: 攝影機 2–5 connection (/api/cameras/status) + water data — the worst one sets the colour
+        function updateSysPill() {
+            const pill = document.getElementById('sys-pill'), text = document.getElementById('sys-pill-text');
+            if (!pill || !text) return;
+            const w = waterState();
+            let online = {};
+            try { online = survOnline; } catch (_) {}
+            const issues = [];
+            if (w && w[0] !== 'ok') issues.push([w[0], w[1]]);
+            const down = [1, 2, 3, 4].filter(id => id in survSeen && !online[id]);
+            if (down.length) issues.push(['warn', `攝影機 ${down.map(i => i + 1).join('、')} 離線`]);
+            let cls, txt;
+            if (issues.length) {
+                issues.sort((a, b) => STATE_RANK[b[0]] - STATE_RANK[a[0]]);
+                cls = issues[0][0]; txt = issues.map(i => i[1]).join(' · ');
+            } else if (!w || !Object.keys(survSeen).length) { cls = 'off'; txt = '檢查中…'; }
+            else { cls = 'ok'; txt = '系統運作正常'; }
+            pill.className = `sys-pill ${cls}`;
+            if (text.textContent !== txt) text.textContent = txt;
+            updateCommandStrip();
+        }
+        // green band = standard range, line = last 24 h, dot = latest reading (colour = its status)
+        function drawChart(tid, s, cls) {
+            const svg = document.getElementById(`chart-${s}-${tid}`);
+            if (!svg) return;
+            const w = Math.max(60, Math.round(svg.getBoundingClientRect().width || 160)), h = 34;
+            const r = loadRanges(tid)[s];
+            const t1 = Date.now(), t0 = t1 - 24 * 3600e3;
+            const pts = (tankHist[tid] || []).map(p => [new Date(p.timestamp).getTime(), p[HIST_KEYS[s]]])
+                .filter(([t, v]) => v != null && t >= t0);
+            let lo = r[0], hi = r[1];
+            pts.forEach(([, v]) => { if (v < lo) lo = v; if (v > hi) hi = v; });
+            const pad = (hi - lo) * 0.15 || 0.5;
+            lo -= pad; hi += pad;
+            const y = v => (h - 3) - (v - lo) / (hi - lo) * (h - 6);
+            const x = t => (t - t0) / (t1 - t0) * w;
+            svg.setAttribute('viewBox', `0 0 ${w} ${h}`);
+            let out = `<rect x="0" y="${y(r[1]).toFixed(1)}" width="${w}" height="${Math.max(1, y(r[0]) - y(r[1])).toFixed(1)}" rx="3" class="mc-band"/>`;
+            if (pts.length < 2) {
+                out += `<text x="${w / 2}" y="${h / 2 + 4}" text-anchor="middle" font-size="10.5" class="mc-empty">${tankHist[tid] ? (w < 130 ? '無資料' : '近 24 小時無資料') : '載入中…'}</text>`;
+            } else {
+                const tone = ['ok', 'warn', 'bad', 'off'].includes(cls) ? cls : 'ok';
+                let d = '', prev = 0;
+                pts.forEach(([t, v]) => { d += `${d && t - prev < 15 * 60e3 ? 'L' : 'M'}${x(t).toFixed(1)} ${y(v).toFixed(1)}`; prev = t; });
+                const [lt, lv] = pts[pts.length - 1];
+                out += `<path class="mc-line mc-${tone}" d="${d}"/>`
+                     + `<circle cx="${x(lt).toFixed(1)}" cy="${y(lv).toFixed(1)}" r="3" class="mc-dot mc-${tone}"/>`;
+            }
+            svg.innerHTML = out;
+        }
+        async function fetchTankHistory(tid) {
+            try {
+                const res = await fetch(`/api/sensor-history/tank/${tid}/24`);
+                if (!res.ok) return;
+                const rows = await res.json();
+                if (!Array.isArray(rows)) return;
+                tankHist[tid] = rows;
+                updateTankStatus(tid);
+            } catch (_) {}
+        }
+        [1, 2, 3].forEach((tid, i) => setTimeout(() => {
+            fetchTankHistory(tid);
+            setInterval(() => fetchTankHistory(tid), 5 * 60 * 1000);
+        }, 1200 + i * 700));
+        let chartRedrawTimer;
+        window.addEventListener('resize', () => {
+            clearTimeout(chartRedrawTimer);
+            chartRedrawTimer = setTimeout(() => [1, 2, 3].forEach(updateTankStatus), 200);
+        });
+
         // --- 時鐘 ---
         function updateClock() {
             const now = new Date();
-            document.getElementById('clock-date').innerText = now.toLocaleDateString('zh-TW', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' });
-            document.getElementById('clock-time').innerText = now.toLocaleTimeString('zh-TW', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+            document.getElementById('clock-date').innerText = now.toLocaleDateString('zh-TW', { year: 'numeric', month: 'long', day: 'numeric', weekday: 'short' });
+            document.getElementById('clock-time').innerText = now.toLocaleTimeString('zh-TW', { hour12: false });
         }
         setInterval(updateClock, 1000);
         updateClock();
 
         // --- 攝影機切換 ---
-        const cameraToggle = document.getElementById('camera-toggle');
+        // 頁首的 📷 開關：關 = 這個頁面不看任何鏡頭（攝影機 1–4 的串流都斷線），後端偵測照常進行
+        // （攝影機 1 卡片上原本的開關 2026-11-03 依使用者要求拿掉）
+        let camerasOn = true;
+        const cameraToggles = document.querySelectorAll('.camera-toggle');
         const liveFeed = document.getElementById('live-feed');
         const cameraOffMsg = document.getElementById('camera-off-msg');
         const cameraBadge = document.getElementById('camera-badge');
-        const cameraStatusText = document.getElementById('camera-status-text');
+        const cameraStatusTexts = document.querySelectorAll('.camera-status-text');
 
-        cameraToggle.addEventListener('change', () => {
-            if (cameraToggle.checked) {
+        function setCameraOn(on) {
+            camerasOn = on;
+            cameraToggles.forEach(t => { t.checked = on; });
+            const live = document.getElementById('live-badge');
+            if (live) { live.classList.toggle('off', !on); live.textContent = on ? 'LIVE' : '已關閉'; }
+            cameraStatusTexts.forEach(s => {
+                s.innerText = on ? '開啟' : '關閉';
+                s.classList.toggle('text-slate-400', !on);
+            });
+            if (on) {
+                // 重新連線（加時間戳避免沿用舊連線）
+                liveFeed.src = '/video_feed?t=' + Date.now();
                 liveFeed.classList.remove('hidden');
                 cameraOffMsg.classList.add('hidden');
-                cameraBadge.classList.add('animate-pulse');
-                cameraStatusText.innerText = '開啟';
-                cameraStatusText.classList.remove('text-slate-400');
+                cameraBadge.classList.remove('opacity-40');
             } else {
+                // 只隱藏的話 MJPEG 串流還在背景下載 → 拿掉 src 才會斷線
+                liveFeed.removeAttribute('src');
                 liveFeed.classList.add('hidden');
                 cameraOffMsg.classList.remove('hidden');
-                cameraBadge.classList.remove('animate-pulse');
-                cameraStatusText.innerText = '關閉';
-                cameraStatusText.classList.add('text-slate-400');
+                cameraBadge.classList.add('opacity-40');
+                closeSurvModal();
             }
-        });
+            Object.keys(survOnline).map(Number).forEach(renderSurv);
+        }
+
+        cameraToggles.forEach(t => t.addEventListener('change', () => setCameraOn(t.checked)));
 
         // --- 最新偵測成員 ---
         const STATUS_STYLE = {
@@ -838,18 +1430,19 @@
                 // Person list
                 const list = document.getElementById('latest-persons-list');
                 if (people.length === 0) {
-                    list.innerHTML = '<div class="text-center text-slate-400 text-sm py-3">等待偵測...</div>';
+                    list.innerHTML = '<div class="text-slate-400 text-sm py-3">等待偵測...</div>';
                 } else {
                     list.innerHTML = people.map(p => {
                         const s = STATUS_STYLE[p.status] || STATUS_STYLE.unknown;
                         const pct = p.confidence ? Math.round(p.confidence * 100) + '%' : '';
-                        return `<div class="flex items-center gap-3 px-3 py-2.5 rounded-xl bg-white/70 border border-slate-100 shadow-sm">
-                            <span class="text-xl">${s.icon}</span>
+                        const pc = { authorized: 'ok', unauthorized: 'bad' }[p.status] || 'warn';
+                        return `<div class="item flex items-center gap-2.5 px-2.5 py-2">
+                            <span class="hist-av">${svgIcon('user')}</span>
                             <div class="flex-1 min-w-0">
-                                <div class="font-bold text-slate-800 text-sm truncate">${p.name || '未知人員'}</div>
-                                ${pct ? `<div class="text-xs text-slate-400">信心度 ${pct}</div>` : ''}
+                                <div class="font-bold text-sm truncate">${escHtml(p.name || '未知人員')}</div>
+                                ${pct ? `<div class="text-xs t-muted">信心度 ${pct}</div>` : ''}
                             </div>
-                            <span class="px-2.5 py-0.5 rounded-full text-xs font-semibold ${s.cls} whitespace-nowrap">${s.label}</span>
+                            <span class="pill ${pc}">${s.label}</span>
                         </div>`;
                     }).join('');
                 }
@@ -876,21 +1469,65 @@
         // --- 標準範圍管理 ---
         const DEFAULT_RANGES = { ph: [6.5, 7.5], temp: [22, 27], do: [6.0, 8.0] };
 
+        // Ranges come from the server (/api/tank-ranges, tank_ranges.json — one copy for every browser, 2026-11-17).
+        // This browser's localStorage is only a mirror for the first seconds after load or when the server is unreachable.
+        const rangesCache = {}, rangesMeta = {};
         function loadRanges(tankId) {
-            const stored = localStorage.getItem(`ranges_tank_${tankId}`);
-            return stored ? JSON.parse(stored) : JSON.parse(JSON.stringify(DEFAULT_RANGES));
+            if (rangesCache[tankId]) return JSON.parse(JSON.stringify(rangesCache[tankId]));
+            let stored = null;
+            try { stored = JSON.parse(localStorage.getItem(`ranges_tank_${tankId}`) || 'null'); } catch (_) {}
+            return stored || JSON.parse(JSON.stringify(DEFAULT_RANGES));
         }
 
         function saveRangesData(tankId, r) {
-            localStorage.setItem(`ranges_tank_${tankId}`, JSON.stringify(r));
+            try { localStorage.setItem(`ranges_tank_${tankId}`, JSON.stringify(r)); } catch (_) {}
+        }
+
+        function takeServerEntry(tid, e) {
+            const r = { ph: e.ph, temp: e.temp, do: e.do };
+            const changed = JSON.stringify(rangesCache[tid]) !== JSON.stringify(r);
+            rangesCache[tid] = r;
+            rangesMeta[tid] = { at: e.updated_at || '', by: e.updated_by || '' };
+            saveRangesData(tid, r);
+            return changed;
+        }
+
+        // load the shared ranges (again every 60 s, so a change made on another computer shows up here too); the first
+        // time a tank has nothing on the server, this browser's old local values are copied up once (never over a saved one)
+        async function syncRanges() {
+            let data;
+            try {
+                const res = await fetch('/api/tank-ranges');
+                if (!res.ok) return;
+                data = await res.json();
+            } catch (_) { return; }
+            const srv = (data && data.tanks) || {};
+            for (const tid of [1, 2, 3]) {
+                let entry = srv[tid];
+                if (!entry) {
+                    let local = null;
+                    try { local = JSON.parse(localStorage.getItem(`ranges_tank_${tid}`) || 'null'); } catch (_) {}
+                    if (!local) continue;
+                    try {
+                        const res = await fetch(`/api/tank-ranges/${tid}?only_if_missing=1`, {
+                            method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(local) });
+                        if (res.ok) entry = (await res.json()).ranges;
+                    } catch (_) {}
+                    if (!entry) continue;
+                }
+                if (takeServerEntry(tid, entry)) {
+                    updateRangeLabels(tid, loadRanges(tid));
+                    updateTankStatus(tid);
+                }
+            }
         }
 
         function updateRangeLabels(tankId, r) {
             const fmt = v => Number.isInteger(v) ? v : parseFloat(v).toFixed(1);
             const el = (id) => document.getElementById(id);
-            if (el(`label-ph-${tankId}`)) el(`label-ph-${tankId}`).innerText = `pH（標準 ${fmt(r.ph[0])}–${fmt(r.ph[1])}）`;
-            if (el(`label-temp-${tankId}`)) el(`label-temp-${tankId}`).innerText = `°C（標準 ${fmt(r.temp[0])}–${fmt(r.temp[1])}）`;
-            if (el(`label-do-${tankId}`)) el(`label-do-${tankId}`).innerText = `mg/L（標準 ${fmt(r.do[0])}–${fmt(r.do[1])}）`;
+            if (el(`label-ph-${tankId}`)) el(`label-ph-${tankId}`).innerText = `標準 ${fmt(r.ph[0])}–${fmt(r.ph[1])}`;
+            if (el(`label-temp-${tankId}`)) el(`label-temp-${tankId}`).innerText = `標準 ${fmt(r.temp[0])}–${fmt(r.temp[1])}`;
+            if (el(`label-do-${tankId}`)) el(`label-do-${tankId}`).innerText = `標準 ${fmt(r.do[0])}–${fmt(r.do[1])}`;
         }
 
         let currentTankId = null;
@@ -898,14 +1535,20 @@
         function openSettings(tankId, e) {
             e.stopPropagation();
             currentTankId = tankId;
-            document.getElementById('settings-title').innerText = `⚙️ 魚缸 ${tankId} 標準範圍設定`;
+            document.getElementById('settings-title').innerText = `魚缸 ${tankId} 標準範圍設定`;
             const r = loadRanges(tankId);
             ['ph', 'temp', 'do'].forEach(s => {
                 document.getElementById(`s-${s}-min`).value = r[s][0];
                 document.getElementById(`s-${s}-max`).value = r[s][1];
                 document.getElementById(`d-${s}-min`).innerText = parseFloat(r[s][0]).toFixed(1);
                 document.getElementById(`d-${s}-max`).innerText = parseFloat(r[s][1]).toFixed(1);
+                paintTube(s);
             });
+            const meta = rangesMeta[tankId];
+            document.getElementById('settings-meta').textContent = meta && meta.at
+                ? `所有電腦共用 · 上次儲存 ${meta.at.slice(5, 16).replace('-', '/')}${meta.by ? `（${meta.by}）` : ''}`
+                : '儲存在伺服器，所有電腦共用';
+            document.getElementById('settings-err').classList.add('hidden');
             document.getElementById('settings-modal').classList.remove('hidden');
         }
 
@@ -916,20 +1559,90 @@
 
         function liveUpdate(sensor, side, value) {
             document.getElementById(`d-${sensor}-${side}`).innerText = parseFloat(value).toFixed(1);
+            paintTube(sensor);
         }
 
-        function saveSettings() {
+        // ⚙ water columns (design "H", 2026-11-17). The edges stay in the hidden inputs s-<m>-min|max that saveSettings
+        // reads. Scale = the usual window, widened when an edge or the reading lies outside it (never past 0–50 / 0–14 / 0–20).
+        const TUBE = { temp: { lo: 0, hi: 50, step: 0.5, view: [18, 32] }, ph: { lo: 0, hi: 14, step: 0.1, view: [5.5, 8.5] },
+                       do: { lo: 0, hi: 20, step: 0.1, view: [3, 11] } };
+        function tubeStep(sensor, side, dir) {
+            const t = TUBE[sensor], lo = document.getElementById(`s-${sensor}-min`), hi = document.getElementById(`s-${sensor}-max`);
+            const inp = side === 'min' ? lo : hi;
+            let v = Math.round((parseFloat(inp.value) + dir * t.step) / t.step) * t.step;
+            v = Math.min(t.hi, Math.max(t.lo, v));
+            v = side === 'min' ? Math.min(v, parseFloat(hi.value)) : Math.max(v, parseFloat(lo.value));
+            v = Math.round(v * 10) / 10;
+            inp.value = v;
+            liveUpdate(sensor, side, v);
+        }
+        function paintTube(sensor) {
+            const t = TUBE[sensor], tube = document.getElementById(`tube-${sensor}`);
+            if (!t || !tube) return;
+            const a = parseFloat(document.getElementById(`s-${sensor}-min`).value), b = parseFloat(document.getElementById(`s-${sensor}-max`).value);
+            const now = currentTankId ? parseFloat(document.getElementById(`val-${sensor}-${currentTankId}`)?.innerText) : NaN;
+            const pad = (b - a) * 0.25 || t.step * 5;
+            let v0 = Math.min(t.view[0], a - pad), v1 = Math.max(t.view[1], b + pad);
+            if (!isNaN(now)) { v0 = Math.min(v0, now - pad); v1 = Math.max(v1, now + pad); }
+            v0 = Math.max(t.lo, v0); v1 = Math.min(t.hi, v1);
+            const p = v => Math.min(1, Math.max(0, (v - v0) / (v1 - v0)));
+            tube.style.setProperty('--p1', p(Math.min(a, b)));
+            tube.style.setProperty('--p2', p(Math.max(a, b)));
+            tube.style.setProperty('--pn', isNaN(now) ? 0 : p(now));
+            const lvl = tube.querySelector('.lvl');
+            lvl.textContent = isNaN(now) ? '無目前數值' : `目前 ${now.toFixed(1)}`;
+            lvl.classList.toggle('none', isNaN(now));
+            const col = tube.closest('.rng'), sc = v => Number.isInteger(v) ? v : v.toFixed(1);
+            col.querySelector('[data-top]').textContent = sc(v1);
+            col.querySelector('[data-bot]').textContent = sc(v0);
+            const st = document.getElementById(`tube-state-${sensor}`);
+            if (isNaN(now)) { st.className = 'pill off'; st.textContent = tankStale[currentTankId] ? '離線' : '無資料'; }
+            else if (now < Math.min(a, b)) { st.className = 'pill bad'; st.textContent = '偏低 · 會通知'; }
+            else if (now > Math.max(a, b)) { st.className = 'pill bad'; st.textContent = '偏高 · 會通知'; }
+            else { st.className = 'pill ok'; st.textContent = '標準內'; }
+        }
+        // − / +: one step per click; held for 0.45 s it repeats every 80 ms (the click after a hold is not counted again)
+        document.querySelectorAll('[data-tube]').forEach(btn => {
+            let timer = null, held = false;
+            const stop = () => { clearTimeout(timer); clearInterval(timer); timer = null; };
+            const once = () => tubeStep(btn.dataset.tube, btn.dataset.side, parseInt(btn.dataset.d, 10));
+            btn.addEventListener('click', () => { if (held) { held = false; return; } once(); });
+            btn.addEventListener('pointerdown', () => {
+                held = false; stop();
+                timer = setTimeout(() => { held = true; once(); timer = setInterval(once, 80); }, 450);
+            });
+            ['pointerup', 'pointerleave', 'pointercancel'].forEach(ev => btn.addEventListener(ev, stop));
+        });
+
+        // 儲存設定 → the server (every browser gets it); the dialog stays open with a message if that fails
+        async function saveSettings() {
             if (!currentTankId) return;
+            const tid = currentTankId;
             const r = {
                 ph: [parseFloat(document.getElementById('s-ph-min').value), parseFloat(document.getElementById('s-ph-max').value)],
                 temp: [parseFloat(document.getElementById('s-temp-min').value), parseFloat(document.getElementById('s-temp-max').value)],
                 do: [parseFloat(document.getElementById('s-do-min').value), parseFloat(document.getElementById('s-do-max').value)]
             };
             ['ph', 'temp', 'do'].forEach(s => { if (r[s][0] > r[s][1]) r[s].reverse(); });
-            saveRangesData(currentTankId, r);
-            updateRangeLabels(currentTankId, r);
-            closeSettings();
-            fetchTankData(currentTankId);
+            const err = document.getElementById('settings-err'), btn = document.getElementById('settings-save');
+            err.classList.add('hidden');
+            btn.disabled = true;
+            try {
+                const res = await fetch(`/api/tank-ranges/${tid}`, {
+                    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(r) });
+                const data = await res.json().catch(() => ({}));
+                if (res.status === 401) throw new Error('登入已過期，請重新登入後再儲存');
+                if (!res.ok || !data.ranges) throw new Error(`伺服器沒有儲存（${data.error || res.status}）`);
+                takeServerEntry(tid, data.ranges);
+                updateRangeLabels(tid, loadRanges(tid));
+                closeSettings();
+                fetchTankData(tid);
+            } catch (e) {
+                err.textContent = `儲存失敗：${e.message && !/fetch/i.test(e.message) ? e.message : '無法連線到伺服器'}。設定沒有變更，請再試一次。`;
+                err.classList.remove('hidden');
+            } finally {
+                btn.disabled = false;
+            }
         }
 
         // --- 警報系統 (Sustained Duration) ---
@@ -996,24 +1709,7 @@
         }
 
         function addAlertLog(title, value) {
-            const placeholder = document.getElementById('no-alert-msg');
-            if (placeholder) placeholder.remove();
-
-            const list = document.getElementById('alert-list');
-            if (list.children.length >= 5) list.removeChild(list.lastChild);
-
-            const now = new Date();
-            const timeStr = (now.getMonth()+1) + '/' + now.getDate() + ' ' + now.toLocaleDateString('zh-TW', { weekday: 'short' }) + ' ' + now.toLocaleTimeString('zh-TW');
-
-            list.insertAdjacentHTML('afterbegin', `
-                <div class="flex items-center gap-4 p-4 bg-red-50/90 rounded-2xl border border-red-200">
-                    <span class="text-2xl">🚨</span>
-                    <div>
-                        <div class="text-base font-bold text-red-800">${title}（${value}）</div>
-                        <div class="text-xs text-red-600 font-medium">${timeStr}</div>
-                    </div>
-                </div>
-            `);
+            pushNotice('bad', '🚨', `${title}（${value}）`);
 
             alertCount++;
             const badge = document.getElementById('alert-badge');
@@ -1022,25 +1718,8 @@
         }
 
         function addTrendAlertLog(title, value, direction, etaSec) {
-            const placeholder = document.getElementById('no-alert-msg');
-            if (placeholder) placeholder.remove();
-
-            const list = document.getElementById('alert-list');
-            if (list.children.length >= 5) list.removeChild(list.lastChild);
-
-            const now = new Date();
-            const timeStr = (now.getMonth()+1) + '/' + now.getDate() + ' ' + now.toLocaleDateString('zh-TW', { weekday: 'short' }) + ' ' + now.toLocaleTimeString('zh-TW');
             const etaText = etaSec > 0 ? `預計約 ${etaSec} 秒後超出範圍` : '即將超出範圍';
-
-            list.insertAdjacentHTML('afterbegin', `
-                <div class="flex items-center gap-4 p-4 bg-amber-50/90 rounded-2xl border border-amber-200">
-                    <span class="text-2xl">⚠️</span>
-                    <div>
-                        <div class="text-base font-bold text-amber-800">${direction}｜${title}（${value}）</div>
-                        <div class="text-xs text-amber-600 font-medium">${etaText}・${timeStr}</div>
-                    </div>
-                </div>
-            `);
+            pushNotice('warn', '⚠️', `${direction}｜${title}（${value}）`, etaText);
 
             alertCount++;
             const badge = document.getElementById('alert-badge');
@@ -1118,7 +1797,11 @@
                             card.classList.add('sensor-fault');
                         }
                     });
-                    document.getElementById(`update-time-${tankId}`).innerText = '離線';
+                    tankStale[tankId] = true;
+                    const last = parseServerTime(data.timestamp);
+                    if (last) tankLastTs[tankId] = last.getTime();
+                    document.getElementById(`update-time-${tankId}`).innerText = last ? `離線 · 最後資料 ${fmtWhen(last)}` : '離線';
+                    updateTankStatus(tankId);
                     return;
                 }
 
@@ -1131,9 +1814,11 @@
                 document.getElementById(`val-temp-${tankId}`).innerText = parseFloat(temp)  === 0 ? '--' : temp;
                 document.getElementById(`val-do-${tankId}`).innerText   = parseFloat(doVal) === 0 ? '--' : doVal;
 
-                if (data.timestamp) {
-                    const t = new Date(data.timestamp).toLocaleTimeString('zh-TW');
-                    document.getElementById(`update-time-${tankId}`).innerText = `更新 ${t}`;
+                tankStale[tankId] = false;
+                const t = parseServerTime(data.timestamp);
+                if (t) {
+                    tankLastTs[tankId] = t.getTime();
+                    document.getElementById(`update-time-${tankId}`).innerText = `更新 ${fmtWhen(t, true)}`;
                 }
 
                 const r = loadRanges(tankId);
@@ -1155,6 +1840,7 @@
                     checkAlert(`card-do-${tankId}`, doVal, r.do[0], r.do[1], `魚缸 ${tankId} - DO 超出標準值！`, 'water-gradient', tankId, 'do');
                     analyzeApproach(`card-do-${tankId}`, `do-${tankId}`, doVal, r.do[0], r.do[1], 'water-gradient');
                 }
+                updateTankStatus(tankId);
             } catch (e) {
                 console.error(`Tank ${tankId} fetch error:`, e);
             }
@@ -1202,24 +1888,7 @@
         }
 
         function addFaultAlertLog(tankId, sensorLabel) {
-            const placeholder = document.getElementById('no-alert-msg');
-            if (placeholder) placeholder.remove();
-
-            const list = document.getElementById('alert-list');
-            if (list.children.length >= 5) list.removeChild(list.lastChild);
-
-            const now = new Date();
-            const timeStr = (now.getMonth()+1) + '/' + now.getDate() + ' ' + now.toLocaleDateString('zh-TW', { weekday: 'short' }) + ' ' + now.toLocaleTimeString('zh-TW');
-
-            list.insertAdjacentHTML('afterbegin', `
-                <div class="flex items-center gap-4 p-4 bg-slate-100 rounded-2xl border border-slate-300">
-                    <span class="text-2xl">🔌</span>
-                    <div>
-                        <div class="text-base font-bold text-slate-700">感測器異常｜魚缸 ${tankId} - ${sensorLabel}</div>
-                        <div class="text-xs text-slate-500 font-medium">持續回傳 0，請檢查感測器・${timeStr}</div>
-                    </div>
-                </div>
-            `);
+            pushNotice('off', '🔌', `感測器異常｜魚缸 ${tankId} - ${sensorLabel}`, '持續回傳 0，請檢查感測器');
 
             alertCount++;
             const badge = document.getElementById('alert-badge');
@@ -1277,6 +1946,8 @@
         }
 
         [1, 2, 3].forEach(tid => updateRangeLabels(tid, loadRanges(tid)));
+        syncRanges();
+        setInterval(syncRanges, 60000);
 
         // Stagger polling — spread 5 requests evenly across the 5s window
         fetchTankData(1);
@@ -1285,27 +1956,39 @@
         setTimeout(() => { fetchTankData(3); setInterval(() => fetchTankData(3), 5000); }, 1700);
 
         // --- 監控攝影機 ---
-        const survOnline = { 1: false, 2: false, 3: false };
+        const survOnline = { 1: false, 2: false, 3: false, 4: false };   // logical 1–4 = 攝影機 2–5
+        let modalCam = null;   // logical id shown in 放大 → its tile stream is paused meanwhile (6-connection limit)
 
-        function applySurvStatus(camId, online) {
+        // ภาพจะแสดงเมื่อกล้องออนไลน์ และสวิตช์ 📷 บนหัวเว็บเปิดอยู่ (camerasOn)
+        function renderSurv(camId) {
             const feed    = document.getElementById(`surv-feed-${camId}`);
             const offline = document.getElementById(`surv-offline-${camId}`);
-            const dot     = document.getElementById(`dot-cam-${camId}`);
+            const off     = document.getElementById(`surv-off-${camId}`);
+            const show    = camerasOn && survOnline[camId] && modalCam !== camId;
 
-            if (online && !survOnline[camId]) {
-                // เพิ่งออนไลน์ → เริ่ม stream
-                feed.src = `/video_feed/${camId}`;
+            if (show && feed.classList.contains('hidden')) {
+                // เริ่ม stream (ใส่ timestamp เพื่อไม่ให้ใช้การเชื่อมต่อเก่า)
+                feed.src = `/video_feed/${camId}?t=${Date.now()}`;
                 feed.classList.remove('hidden');
-                offline.classList.add('hidden');
-                dot.classList.replace('bg-slate-300', 'bg-green-400');
-            } else if (!online && survOnline[camId]) {
-                // เพิ่งออฟไลน์ → หยุด stream
-                feed.src = '';
+            } else if (!show && !feed.classList.contains('hidden')) {
+                // หยุด stream: ต้องเอา src ออก ถ้าแค่ซ่อนภาพ MJPEG จะยังโหลดอยู่เบื้องหลัง
+                feed.removeAttribute('src');
                 feed.classList.add('hidden');
-                offline.classList.remove('hidden');
-                dot.classList.replace('bg-green-400', 'bg-slate-300');
             }
+            offline.classList.toggle('hidden', !camerasOn || survOnline[camId]);
+            off.classList.toggle('hidden', camerasOn);
+        }
+
+        function applySurvStatus(camId, online) {
+            const dot = document.getElementById(`dot-cam-${camId}`);
+            dot.classList.toggle('bg-green-400', online);
+            dot.classList.toggle('bg-slate-300', !online);
             survOnline[camId] = online;
+            renderSurv(camId);
+            if (camId in survSeen && survSeen[camId] !== online)
+                pushNotice(online ? 'ok' : 'warn', '📷', `攝影機 ${camId + 1} ${online ? '恢復連線' : '離線'}`);
+            survSeen[camId] = online;
+            updateSysPill();
         }
 
         async function fetchCamerasStatus() {
@@ -1313,20 +1996,26 @@
                 const res = await fetch('/api/cameras/status');
                 if (!res.ok) return;
                 const data = await res.json();
-                [1, 2, 3].forEach(id => applySurvStatus(id, !!data[String(id)]));
+                Object.keys(survOnline).map(Number).forEach(id => applySurvStatus(id, !!data[String(id)]));
             } catch (e) { console.error('Camera status error:', e); }
         }
 
         function openSurvModal(camId) {
-            if (!survOnline[camId]) return;
-            document.getElementById('surv-modal-title').innerText = `📡 監控攝影機 ${camId}`;
-            document.getElementById('surv-modal-feed').src = `/video_feed/${camId}`;
+            if (!survOnline[camId] || !camerasOn) return;
+            // camId 是程式內編號（1–4），畫面上的名稱是 攝影機 2–5
+            document.getElementById('surv-modal-title').innerText = `攝影機 ${camId + 1}`;
+            modalCam = camId;
+            renderSurv(camId);                       // pause the tile's stream (one stream per camera)
+            document.getElementById('surv-modal-feed').src = `/video_feed/${camId}?t=${Date.now()}`;
             document.getElementById('surv-modal').classList.remove('hidden');
         }
 
         function closeSurvModal() {
             document.getElementById('surv-modal').classList.add('hidden');
             document.getElementById('surv-modal-feed').src = '';
+            const was = modalCam;
+            modalCam = null;
+            if (was !== null) renderSurv(was);       // the tile streams again
         }
 
         setTimeout(() => { fetchCamerasStatus(); setInterval(fetchCamerasStatus, 5000); }, 3400);
@@ -1340,7 +2029,7 @@
             return m ? `${h} 小時 ${m} 分` : `${h} 小時`;
         }
         function avatarColor(name) {
-            const colors = ['bg-cyan-500','bg-blue-500','bg-violet-500','bg-rose-500','bg-amber-500','bg-emerald-500'];
+            const colors = ['bg-cyan-700','bg-blue-600','bg-violet-600','bg-rose-600','bg-amber-700','bg-emerald-700'];
             let h = 0;
             for (const c of (name||'?')) h = (h * 31 + c.charCodeAt(0)) & 0xffff;
             return colors[h % colors.length];
@@ -1357,7 +2046,7 @@
 
         async function fetchRoomHistory() {
             try {
-                const res = await fetch('/api/room/history?page=1&per_page=8');
+                const res = await fetch('/api/room/history?page=1&per_page=15');
                 if (!res.ok) return;
                 const d = await res.json();
                 const records = d.records || [];
@@ -1370,29 +2059,24 @@
 
                 const list = document.getElementById('room-history-list');
                 if (records.length === 0) {
-                    list.innerHTML = `<div class="flex items-center justify-center gap-2 text-slate-400 text-sm py-6"><span class="text-xl">🚪</span><span>尚無出入紀錄</span></div>`;
+                    list.innerHTML = `<div class="py-6 text-center text-sm text-slate-400">尚無出入紀錄</div>`;
                     return;
                 }
 
                 list.innerHTML = records.map(r => {
                     const name  = r.person_name || '不明';
                     const still = !r.exited_at;
-                    const statusHtml = still
-                        ? `<span class="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-green-100 text-green-700 whitespace-nowrap">在室內</span>`
-                        : `<span class="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-slate-100 text-slate-500 whitespace-nowrap">已離開</span>`;
-                    const timeHtml = still
-                        ? `<span class="text-xs text-slate-400">${fmtTime(r.entered_at)} 進入</span>`
-                        : `<span class="text-xs text-slate-400">${fmtTime(r.entered_at)} → ${fmtTime(r.exited_at)}${r.duration_min != null ? ' · '+fmtDur(r.duration_min) : ''}</span>`;
-
-                    return `<div class="flex items-center gap-3 px-3 py-2.5 hover:bg-white/50 transition cursor-default">
-                        <div class="w-8 h-8 rounded-full ${avatarColor(name)} flex items-center justify-center text-white text-xs font-bold flex-shrink-0">
-                            ${initials(name)}
-                        </div>
+                    const when  = still
+                        ? `${fmtTime(r.entered_at)} 進入`
+                        : `${fmtTime(r.entered_at)} → ${fmtTime(r.exited_at)}${r.duration_min != null ? ' · ' + fmtDur(r.duration_min) : ''}`;
+                    return `<div class="hist-row">
+                        <span class="hist-dot ${still ? 'in' : ''}"></span>
+                        <span class="hist-av">${svgIcon('user')}</span>
                         <div class="flex-1 min-w-0">
-                            <div class="font-semibold text-slate-800 text-sm truncate">${name}</div>
-                            ${timeHtml}
+                            <div class="hist-name truncate">${escHtml(name)}</div>
+                            <div class="hist-when t-muted truncate">${when}</div>
                         </div>
-                        ${statusHtml}
+                        <span class="pill ${still ? 'ok' : 'off'}">${still ? '在室內' : '已離開'}</span>
                     </div>`;
                 }).join('');
             } catch(e) {}
@@ -1424,42 +2108,136 @@
             } catch(_) {}
         }
 
+        // innerHTML only when it changed: these parts re-render every second, and an <img> re-created each time
+        // would be fetched again (the server sends no-cache headers)
+        function setHtml(el, html) {
+            if (el._html !== html) { el.innerHTML = html; el._html = html; }
+        }
+
+        // 訪客 still inside → count under their member's chip (2026-11-13, "jiabao → 訪客 ×2"). Each guest is counted
+        // once, under the first member it lists (came in with / was inside) who is in the room now; matched by face
+        // folder, or by display name when the server is older than the with_folders field.
+        function guestsPerMember(occ, guests) {
+            const key = o => o.face_folder || o.name;
+            const byFolder = new Map(occ.filter(o => o.face_folder).map(o => [o.face_folder, key(o)]));
+            const byName = new Map(occ.map(o => [o.name, key(o)]));
+            const counts = new Map();
+            for (const g of guests) {
+                const folders = g.with_folders || [], names = g.with || [];
+                let host = null;
+                for (let i = 0; i < Math.max(folders.length, names.length) && !host; i++) {
+                    host = byFolder.get(folders[i]) || byName.get(names[i]) || null;
+                }
+                if (host) counts.set(host, (counts.get(host) || 0) + 1);
+            }
+            return counts;
+        }
+
+        // How long a guest stayed (2026-11-13). Entry / exit as epoch ms: newer servers send in_ts / out_ts (seconds),
+        // older ones only "HH:MM:SS" (taken as today). The text lives in <span class="guest-dur"> filled by
+        // tickGuestDurations, so the rows themselves (with their photos) are not rebuilt as the minutes go by.
+        function guestMs(ts, hhmmss) {
+            if (ts) return ts * 1000;
+            if (!hhmmss) return null;
+            const [h, m, s] = String(hhmmss).split(':').map(Number);
+            if ([h, m].some(Number.isNaN)) return null;
+            const d = new Date();
+            d.setHours(h, m, s || 0, 0);
+            return d.getTime();
+        }
+
+        function stayText(ms) {
+            const min = Math.max(0, Math.floor(ms / 60000));
+            if (min < 1) return '不到 1 分鐘';
+            return min >= 60 ? `${Math.floor(min / 60)} 小時 ${min % 60} 分鐘` : `${min} 分鐘`;
+        }
+
+        function durSpan(g) {
+            const inMs = guestMs(g.in_ts, g.in);
+            const outMs = g.out ? guestMs(g.out_ts, g.out) : null;
+            return `<span class="guest-dur" data-in="${inMs ?? ''}" data-out="${outMs ?? ''}" data-est="${g.out_est ? 1 : ''}"></span>`;
+        }
+
+        function tickGuestDurations() {
+            const now = Date.now();
+            document.querySelectorAll('.guest-dur').forEach(sp => {
+                const inMs = Number(sp.dataset.in) || 0;
+                const outMs = Number(sp.dataset.out) || 0;
+                const txt = !inMs ? ''
+                    : outMs ? `停留${sp.dataset.est ? '約 ' : ' '}${stayText(outMs - inMs)}`
+                    : `已停留 ${stayText(now - inMs)}`;
+                if (sp.textContent !== txt) sp.textContent = txt;
+            });
+        }
+
+        // red box while a 陌生人 is inside: how many, when they came in, their photos (click = full size)
+        function renderStrangerAlert(strangers) {
+            const box = document.getElementById('stranger-alert');
+            if (!strangers.length) {
+                box.classList.add('hidden');
+                setHtml(box, '');
+                return;
+            }
+            const photos = strangers.filter(g => g.photo).slice(0, 3).map(g =>
+                `<img src="/guest-photo/${encodeURIComponent(g.photo)}" alt="陌生人" onclick="window.open(this.src)"
+                      class="w-12 h-12 rounded-lg object-cover cursor-pointer border border-red-200">`).join('');
+            const times = strangers.map(g => g.in).sort().map(escHtml).join('、');
+            const first = strangers.reduce((a, g) => (guestMs(g.in_ts, g.in) ?? Infinity) < (guestMs(a.in_ts, a.in) ?? Infinity) ? g : a);
+            setHtml(box, `<div class="flex items-center gap-2.5">
+                <div class="min-w-0 flex-1">
+                    <div class="text-base font-bold text-red-700">陌生人在室內 ${strangers.length} 人</div>
+                    <div class="text-sm text-red-700">進入 ${times}</div>
+                    <div class="text-sm text-red-700">${durSpan(first)}</div>
+                </div>
+                ${photos ? `<div class="flex gap-1.5 flex-shrink-0">${photos}</div>` : ''}
+            </div>`);
+            box.classList.remove('hidden');
+            tickGuestDurations();
+        }
+
         function renderOccupants() {
             const occ = lastOccupantsData;
             const list = document.getElementById('occupant-list');
             const badge = document.getElementById('occupant-count-badge');
             const empty = document.getElementById('occupant-empty-badge');
+            const inside = lastGuestsData.filter(g => g.inside);
+            const guestsIn = inside.filter(g => g.label !== 'stranger');
+            const strangersIn = inside.filter(g => g.label === 'stranger');
+            renderStrangerAlert(strangersIn);
+            const extra = [guestsIn.length ? `訪客 ${guestsIn.length}` : '', strangersIn.length ? `陌生人 ${strangersIn.length}` : '']
+                .filter(Boolean);
             if (occ.length === 0) {
-                list.innerHTML = '<span class="text-slate-400 text-xs">尚無人員在室內</span>';
-                badge.classList.add('hidden');
-                empty.classList.remove('hidden');
+                list.innerHTML = `<span class="people-empty text-slate-400">${inside.length ? '尚無成員在室內' : '尚無人員在室內'}</span>`;
+                badge.textContent = extra.join(' + ');
+                badge.classList.toggle('hidden', !inside.length);
+                empty.classList.toggle('hidden', !!inside.length);
+                updateCommandStrip();
                 return;
             }
 
-            badge.textContent = `${occ.length} 人`;
+            badge.textContent = [`${occ.length} 人`, ...extra].join(' + ');
             badge.classList.remove('hidden');
             empty.classList.add('hidden');
 
+            const perMember = guestsPerMember(occ, guestsIn);
             const now = Date.now();
             list.innerHTML = occ.map(o => {
                 const name   = o.name || '—';
                 const since  = o.entered_at ? o.entered_at.slice(11, 16) : '';
-                const durSec = o.entered_at
-                    ? Math.floor((now - new Date(o.entered_at.replace(' ', 'T')).getTime()) / 1000)
-                    : 0;
-                const durStr = durSec > 0
-                    ? (durSec >= 60 ? `${Math.floor(durSec/60)}m${durSec%60}s` : `${durSec}s`)
-                    : '';
-                return `<div class="flex items-center gap-1.5 bg-green-50 border border-green-100 rounded-xl px-2.5 py-1.5">
-                    <div class="w-7 h-7 rounded-full ${avatarColor(name)} flex items-center justify-center text-white text-[10px] font-bold flex-shrink-0">
-                        ${initials(name)}
-                    </div>
-                    <div>
-                        <div class="text-xs font-semibold text-slate-800 leading-tight">${name}</div>
-                        ${durStr ? `<div class="text-[10px] text-slate-400">已停留 ${durStr}</div>` : (since ? `<div class="text-[10px] text-slate-400">進入 ${since}</div>` : '')}
+                const inMs   = o.entered_at ? new Date(o.entered_at.replace(' ', 'T')).getTime() : NaN;
+                const stay   = inMs > 0 && now > inMs ? `已停留 ${stayText(now - inMs)}` : (since ? `進入 ${since}` : '');
+                const nGuests = perMember.get(o.face_folder || o.name) || 0;
+                return `<div class="occ-chip">
+                    <span class="hist-dot in"></span>
+                    <span class="occ-av ${avatarColor(name)}">${escHtml(initials(name))}</span>
+                    <div class="min-w-0">
+                        <div class="occ-name">${escHtml(name)}</div>
+                        ${stay ? `<div class="occ-stay t-muted">${stay}</div>` : ''}
+                        ${nGuests ? `<div class="occ-guests text-blue-700">→ 訪客 ×${nGuests}</div>` : ''}
                     </div>
                 </div>`;
             }).join('');
+            updateCommandStrip();
         }
 
         setTimeout(() => {
@@ -1467,6 +2245,81 @@
             setInterval(fetchOccupants, 3000);
             setInterval(renderOccupants, 1000);  // live elapsed timer
         }, 1200);
+
+        // --- 今日訪客 (/api/guests/today) ---
+        let lastGuestsData = [];
+        // every name / server text that goes into innerHTML passes through this (a personnel name is free text)
+        function escHtml(s) {
+            return String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+        }
+
+        let guestsEnabled = false;      // the server says whether the guest feature is on (SHADOW_GUEST_WEB)
+
+        async function fetchGuests() {
+            try {
+                const d = await (await fetch('/api/guests/today')).json();
+                lastGuestsData = d.guests || [];
+                guestsEnabled = d.enabled !== false;
+                renderGuests();
+            } catch(_) {}
+        }
+
+        function renderGuests() {
+            const section = document.getElementById('guest-section');
+            const list = document.getElementById('guest-list');
+            const badge = document.getElementById('guest-inside-badge');
+            section.classList.toggle('hidden', !guestsEnabled);   // always shown while the feature is on
+            const inside = lastGuestsData.filter(g => g.inside).length;
+            badge.textContent = `在室 ${inside}`;
+            badge.classList.toggle('hidden', !inside);
+            document.getElementById('guest-reset-btn').classList.toggle('hidden', !inside);
+            if (!lastGuestsData.length) {
+                setHtml(list, `<div class="people-empty text-slate-400">今日尚無訪客</div>`);
+                renderNotices();
+                updateCommandStrip();
+                return;
+            }
+            setHtml(list, lastGuestsData.map(g => {
+                const stranger = g.label === 'stranger';
+                const who = stranger ? '無成員同行'
+                    : (g.why || '').startsWith('came in with') ? `與 ${(g.with || []).join('、')} 同行`
+                    : `室內：${(g.with || []).join('、')}`;
+                const out = g.out ? (g.out_est ? `約 ${g.out}` : g.out) + (g.out_how === 'manual' ? '（手動）' : '') : '仍在室內';
+                const photo = g.photo
+                    ? `<img src="/guest-photo/${encodeURIComponent(g.photo)}" alt="" onclick="window.open(this.src)"
+                            class="w-11 h-11 rounded-lg object-cover flex-shrink-0 cursor-pointer border border-slate-200">`
+                    : `<div class="w-11 h-11 rounded-lg bg-slate-100 text-slate-400 flex items-center justify-center flex-shrink-0"><svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICON_PATHS.user}</svg></div>`;
+                const tint = !g.inside ? 'bg-white/70 border-slate-100'
+                    : stranger ? 'bg-red-50 border-red-100' : 'bg-blue-50 border-blue-100';
+                return `<div class="flex items-center gap-2 rounded-xl px-2 py-1.5 border ${tint}">
+                    ${photo}
+                    <div class="min-w-0 flex-1">
+                        <div class="flex items-center gap-1.5">
+                            <span class="g-tag ${stranger ? 'bg-red-100 text-red-700' : 'bg-blue-100 text-blue-700'}">${stranger ? '陌生人' : '訪客'}</span>
+                            <span class="g-who text-slate-600 truncate">${escHtml(who)}</span>
+                        </div>
+                        <div class="g-line text-slate-700">進 ${escHtml(g.in)} · 出 ${escHtml(out)}</div>
+                        <div class="g-line text-slate-600">${durSpan(g)}</div>
+                    </div>
+                </div>`;
+            }).join(''));
+            tickGuestDurations();
+            renderNotices();
+            updateCommandStrip();
+        }
+
+        // 今日訪客 重置 (2026-12-03): guests still inside → out now; today's list is kept (nothing deleted)
+        async function resetGuests() {
+            if (!confirm('把仍在室內的訪客標記為「已離開」？\n（只記錄離開時間，今日訪客紀錄不會刪除）')) return;
+            try {
+                const res = await fetch('/api/guests/reset', { method: 'POST' });
+                if (res.ok) fetchGuests();
+            } catch(e) { console.error('Guest reset failed', e); }
+        }
+
+        setTimeout(() => { fetchGuests(); setInterval(fetchGuests, 5000); }, 1500);
+        setInterval(tickGuestDurations, 15000);   // "已停留 N 分鐘" keeps counting between fetches
+        updateCommandStrip();
     </script>
 </body>
 

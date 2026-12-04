@@ -1,0 +1,1325 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><rect width='64' height='64' rx='14' fill='%2313213C'/><svg x='14' y='7' width='36' height='50' viewBox='20 22 160 238' fill='none' stroke='%23C9A55C' stroke-width='14' stroke-linecap='round' stroke-linejoin='round'><path d='M28 252 V102 A72 72 0 0 1 172 102 V252 Z'/><path d='M36 168 q8 -6 16 0 t16 0 t16 0 t16 0 t16 0 t16 0 t16 0 t16 0'/><path d='M100 168 V94'/><path d='M100 146 C92 129 78 117 62 114 C67 131 82 144 100 146 Z'/><path d='M100 124 C108 107 122 95 138 92 C133 109 118 122 100 124 Z'/><path d='M100 94 C91 84 91 72 100 62 C109 72 109 84 100 94 Z'/><path d='M72 212 C84 196 112 194 132 212 C112 230 84 228 72 212 Z'/><path d='M72 212 L58 200 Q63 212 58 224 Z'/></svg></svg>">
+    <title>進出測試 - AQUATIC</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700;900&family=Josefin+Sans:wght@600&display=swap">
+    <style>
+        /* 進出測試 page (2026-12-02): the history page's frame (sidebar, header, tokens) + its own rules below. */
+        :root {
+            --bg: oklch(96.5% .015 220);
+            --fg: oklch(24% .05 250);
+            --muted: oklch(50% .04 245);
+            --line: oklch(91% .02 230);
+            --primary: oklch(52% .16 250);
+            --secondary: oklch(94% .03 230);
+            --secondary-fg: oklch(30% .08 250);
+            --accent: oklch(93% .06 160);
+            --accent-fg: oklch(45% .13 160);
+            --success: oklch(65% .16 155);
+            --warn-soft: oklch(96% .05 85);
+            --warn-fg: oklch(52% .13 60);
+            --danger: oklch(58% .22 27);
+            --danger-soft: oklch(95% .04 20);
+            --danger-fg: oklch(49% .19 27);
+            --shadow-card: 0 8px 30px -12px oklch(40% .1 240 / .18);
+            --sidebar-w: 224px;
+        }
+        body {
+            font-family: 'Noto Sans TC', 'Microsoft JhengHei', 'PingFang TC', system-ui, sans-serif;
+            color: var(--fg); margin: 0; min-height: 100vh; overflow-x: hidden;
+            background:
+                radial-gradient(ellipse at 80% 0%, oklch(90% .06 160 / .6), transparent 50%),
+                radial-gradient(ellipse at 20% 100%, oklch(90% .05 220), transparent 60%),
+                var(--bg);
+        }
+        .t-muted { color: var(--muted); }
+        .t-primary { color: var(--primary); }
+        .sep { border-color: var(--line); }
+        /* logo A (2026-11-28): arch mark in the text colour (white on the blue sidebar), no tile + spaced wordmark */ .brand-mark { flex-shrink: 0; margin-right: 6px; color: inherit; display: block; } .brand-mark svg { width: 37px; height: 55px; display: block; } .brand-word { font-family: 'Josefin Sans', 'Noto Sans TC', system-ui, sans-serif; font-size: 21px; font-weight: 600; letter-spacing: .16em; text-transform: uppercase; line-height: 1.15; }
+        .panel {
+            position: relative; background: oklch(100% 0 0 / .85); border: 1px solid var(--line); border-radius: 20px;
+            box-shadow: var(--shadow-card); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
+        }
+        .item { background: #fff; border-radius: 14px; box-shadow: var(--shadow-card); }
+        .p-title { font-size: 18px; font-weight: 700; }
+        .h-ic { width: 24px; height: 24px; flex-shrink: 0; color: var(--primary); }
+        .link-more { display: inline-flex; align-items: center; gap: 4px; padding: 6px 0; font-size: 14px; color: var(--primary); text-decoration: none; white-space: nowrap; }
+        .link-more:hover { text-decoration: underline; }
+        .link-more svg { width: 16px; height: 16px; }
+        .title-ic { width: 60px; height: 60px; border-radius: 16px; display: grid; place-items: center; flex-shrink: 0; background: #fff; color: var(--primary); box-shadow: var(--shadow-card); }
+        .title-ic svg { width: 32px; height: 32px; }
+        .pill { display: inline-flex; align-items: center; gap: 6px; padding: 2px 10px; border-radius: 999px; font-size: 12px; font-weight: 700; white-space: nowrap; }
+        .pill::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: currentColor; flex-shrink: 0; }
+        .pill.ok { background: var(--accent); color: var(--accent-fg); }
+        .pill.ok::before { background: var(--success); }
+        .pill.warn { background: var(--warn-soft); color: var(--warn-fg); }
+        .pill.bad { background: var(--danger-soft); color: var(--danger-fg); }
+        .pill.off { background: var(--secondary); color: var(--muted); }
+        .pill.plain::before { display: none; }
+        /* ── sidebar (a drawer below 1024 px) ── */
+        .sidebar {
+            position: fixed; inset: 0 auto 0 0; width: var(--sidebar-w); z-index: 60; display: flex; flex-direction: column;
+            background: linear-gradient(180deg, oklch(36% .13 255), oklch(41% .12 240) 55%, oklch(47% .1 218));
+            color: oklch(97% .01 230); transition: transform .2s ease;
+        }
+        .nav-item {
+            display: flex; align-items: center; gap: 14px; padding: 12px 16px; border-radius: 12px;
+            color: inherit; font-size: 14px; font-weight: 500; text-decoration: none; transition: background .15s;
+        }
+        .nav-item:hover { background: oklch(45% .12 245); }
+        .nav-item.active { background: linear-gradient(90deg, oklch(48% .12 225), oklch(53% .11 205)); color: #fff; font-weight: 700; box-shadow: var(--shadow-card); }
+        .nav-item svg { width: 20px; height: 20px; flex-shrink: 0; }
+        .nav-sep { height: 1px; margin: 10px 8px; background: oklch(100% 0 0 / .14); }
+        .backdrop { position: fixed; inset: 0; z-index: 55; background: oklch(24% .05 250 / .35); }
+        .main-col { min-height: 100vh; }
+        .icon-btn {
+            width: 32px; height: 32px; display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0;
+            border-radius: 9px; color: var(--muted); transition: background .15s, color .15s;
+        }
+        .icon-btn:hover { background: oklch(52% .16 250 / .08); color: var(--fg); }
+        .icon-btn svg { width: 18px; height: 18px; }
+        @media (max-width: 767.98px) { .icon-btn { width: 40px; height: 40px; } }
+        @media (min-width: 1024px) {
+            .main-col { margin-left: var(--sidebar-w); }
+            .menu-btn, .backdrop { display: none !important; }
+        }
+        @media (max-width: 1023.98px) {
+            .sidebar { transform: translateX(-100%); }
+            .sidebar.open { transform: translateX(0); box-shadow: 0 12px 40px oklch(24% .05 250 / .35); }
+        }
+        @media (prefers-reduced-motion: reduce) { .sidebar { transition: none; } }
+        /* 進出測試 page (2026-12-02). Colours only through the shared tokens (--surface, --fg, --muted, --line, --primary,
+           pills …), so the THEME block's dark mode needs no new lines; the one page-own token is --on-primary
+           (text on a --primary button: white in light mode, dark in dark mode where --primary is a light blue). */
+        :root { --on-primary: #fff; }
+        html[data-theme="dark"] { --on-primary: oklch(24% .05 250); }
+        .card-s { background: var(--surface, #fff); border: 1px solid var(--line); border-radius: 16px; }
+        .kpi { padding: 14px 16px; min-width: 0; }
+        .kpi-label { font-size: 15px; font-weight: 600; color: var(--muted); }
+        .kpi-val { margin-top: 2px; font-size: 34px; font-weight: 900; line-height: 1.15; font-variant-numeric: tabular-nums; }
+        .kpi-val small { font-size: 18px; font-weight: 700; margin-left: 2px; }
+        .kpi-val-sm { font-size: 22px; line-height: 1.5; }
+        .kpi-sub { margin-top: 2px; font-size: 14px; color: var(--muted); }
+        .kpi.main .kpi-val { font-size: 48px; color: var(--primary); }
+        .seg { display: flex; flex-wrap: wrap; gap: 8px; }
+        .seg button { min-height: 40px; padding: 6px 16px; border-radius: 999px; font-size: 15px; font-weight: 600;
+                      background: var(--secondary); color: var(--secondary-fg); }
+        .seg button.on { background: var(--primary); color: var(--on-primary); }
+        .seg button:focus-visible, .sc-item:focus-visible, .btn:focus-visible { outline: 3px solid var(--primary); outline-offset: 2px; }
+        .sc-item { display: block; width: 100%; text-align: left; padding: 12px 14px; border-radius: 14px; cursor: pointer;
+                   border: 1px solid var(--line); background: var(--surface, #fff); color: var(--fg); }
+        .sc-item:hover { border-color: var(--primary); }
+        .sc-item.on { border-color: var(--primary); box-shadow: inset 0 0 0 2px var(--primary); }
+        .sc-item .sc-title { font-size: 16px; font-weight: 700; }
+        .sc-item .sc-meta { margin-top: 6px; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+        .chip { display: inline-flex; align-items: center; gap: 4px; padding: 2px 10px; border-radius: 999px; font-size: 13px;
+                font-weight: 600; background: var(--secondary); color: var(--secondary-fg); white-space: nowrap; }
+        .chip.in { background: var(--accent); color: var(--accent-fg); }
+        .chip.out { background: var(--warn-soft); color: var(--warn-fg); }
+        .chip.bad { background: var(--danger-soft); color: var(--danger-fg); }
+        .chip.n { font-variant-numeric: tabular-nums; }
+        .role { display: inline-grid; place-items: center; min-width: 22px; height: 22px; padding: 0 5px; margin: 0 2px;
+                border-radius: 6px; font-size: 13px; font-weight: 800; background: var(--primary); color: var(--on-primary); }
+        .d-title { font-size: 22px; font-weight: 800; }
+        .d-sub { font-size: 15px; font-weight: 700; color: var(--muted); margin-bottom: 6px; }
+        .steps { counter-reset: st; display: grid; gap: 8px; }
+        .steps li { counter-increment: st; display: flex; gap: 10px; align-items: flex-start; font-size: 16px; line-height: 1.55; }
+        .steps li::before { content: counter(st); flex-shrink: 0; width: 26px; height: 26px; margin-top: 1px; border-radius: 50%;
+                            display: grid; place-items: center; font-size: 14px; font-weight: 800;
+                            background: var(--secondary); color: var(--secondary-fg); }
+        .box { padding: 12px 14px; border-radius: 14px; font-size: 15px; line-height: 1.55; }
+        .box.ok { background: var(--accent); color: var(--accent-fg); }
+        .box.warn { background: var(--warn-soft); color: var(--warn-fg); }
+        .box.bad { background: var(--danger-soft); color: var(--danger-fg); }
+        .box.info { background: var(--secondary); color: var(--secondary-fg); }
+        .field { width: 100%; min-height: 44px; padding: 8px 12px; border-radius: 12px; border: 1px solid var(--line);
+                 background: var(--surface, #fff); color: var(--fg); font-size: 16px; }
+        .field:focus { outline: 3px solid var(--primary); outline-offset: 1px; }
+        .lbl { display: block; font-size: 15px; font-weight: 600; margin-bottom: 4px; }
+        .btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 44px; padding: 8px 18px;
+               border-radius: 12px; font-size: 16px; font-weight: 700; text-decoration: none; cursor: pointer; white-space: nowrap; }
+        .btn svg { width: 18px; height: 18px; flex-shrink: 0; }
+        .btn-primary { background: var(--primary); color: var(--on-primary); }
+        .btn-big { min-height: 56px; padding: 10px 34px; font-size: 19px; border-radius: 14px; }
+        .btn-ghost { background: var(--secondary); color: var(--secondary-fg); }
+        .btn-danger { background: var(--danger-soft); color: var(--danger-fg); }
+        .btn-sm { min-height: 36px; padding: 4px 12px; font-size: 14px; border-radius: 10px; }
+        .btn:disabled { opacity: .45; cursor: not-allowed; }
+        @media (max-width: 767.98px) { .btn-sm { min-height: 40px; } }
+        .live-box { padding: 18px; border-radius: 16px; border: 2px solid var(--primary); background: var(--surface, #fff); }
+        .big-num { font-size: 52px; font-weight: 900; line-height: 1.1; font-variant-numeric: tabular-nums; }
+        .msg { padding: 10px 14px; border-radius: 12px; font-size: 15px; background: var(--danger-soft); color: var(--danger-fg); }
+        .bar { height: 10px; border-radius: 999px; background: var(--secondary); overflow: hidden; }
+        .bar > i { display: block; height: 100%; border-radius: inherit; background: var(--success); }
+        .bar.mid > i { background: var(--warn-fg); }
+        .bar.low > i { background: var(--danger); }
+        .per-row { display: grid; grid-template-columns: minmax(0, 1fr) 92px 64px; gap: 4px 12px; align-items: center;
+                   padding: 9px 0; border-bottom: 1px solid var(--line); font-size: 15px; }
+        .per-row:last-child { border-bottom: 0; }
+        .per-row .pct { text-align: right; font-weight: 800; font-variant-numeric: tabular-nums; }
+        .per-row .cnt { text-align: right; color: var(--muted); font-size: 14px; font-variant-numeric: tabular-nums; }
+        .per-group { margin-top: 10px; font-size: 13px; font-weight: 800; letter-spacing: .08em; color: var(--muted); }
+        .trial { padding: 14px 16px; border-radius: 14px; background: var(--surface, #fff); border: 1px solid var(--line);
+                 border-left-width: 5px; }
+        .trial.ok { border-left-color: var(--success); }
+        .trial.bad { border-left-color: var(--danger); }
+        .trial.wait { border-left-color: var(--primary); }
+        .trial-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
+        .trial-title { font-size: 17px; font-weight: 800; }
+        .trial-meta { font-size: 14px; color: var(--muted); }
+        .trial-why { margin-top: 6px; font-size: 15px; }
+        .trial details { margin-top: 8px; }
+        .trial summary { cursor: pointer; font-size: 14px; font-weight: 600; color: var(--primary); min-height: 32px; display: flex; align-items: center; }
+        .ev-list { margin-top: 6px; display: grid; gap: 4px; font-size: 14px; line-height: 1.5; }
+        .ev-list .h { margin-top: 6px; font-weight: 800; }
+        .ev-ok::before { content: "✓ "; color: var(--success); font-weight: 900; }
+        .ev-bad::before { content: "✗ "; color: var(--danger); font-weight: 900; }
+        .ev-info::before { content: "· "; font-weight: 900; }
+        .ev-line { color: var(--muted); word-break: break-word; }
+        .actions { margin-top: 10px; display: flex; flex-wrap: wrap; gap: 8px; }
+        .empty { padding: 28px 12px; text-align: center; font-size: 16px; color: var(--muted); }
+    </style>
+    <!-- THEME:BEGIN — light / dark mode (2026-11-17). The SAME block sits in all 6 pages (index, tank, personnel,
+         history, login, register): change one, copy it to the others. Light = each page's own colours, untouched;
+         dark = only the overrides below (html[data-theme="dark"] …). The choice is kept per browser in
+         localStorage 'aq-theme' and set before the page is drawn, so there is no light flash. -->
+    <script>
+        (function () {
+            var t = null;
+            try { t = localStorage.getItem('aq-theme'); } catch (e) {}
+            document.documentElement.setAttribute('data-theme', t === 'dark' ? 'dark' : 'light');
+        })();
+        function syncThemeButtons() {
+            var dark = document.documentElement.getAttribute('data-theme') === 'dark';
+            document.querySelectorAll('.theme-toggle').forEach(function (b) {
+                b.setAttribute('aria-pressed', dark ? 'true' : 'false');
+                b.title = dark ? '切換為淺色模式' : '切換為深色模式';
+            });
+        }
+        function toggleTheme() {
+            var dark = document.documentElement.getAttribute('data-theme') !== 'dark';
+            document.documentElement.setAttribute('data-theme', dark ? 'dark' : 'light');
+            try { localStorage.setItem('aq-theme', dark ? 'dark' : 'light'); } catch (e) {}
+            syncThemeButtons();
+        }
+        document.addEventListener('DOMContentLoaded', syncThemeButtons);
+        // another open page of this site switched → follow it
+        window.addEventListener('storage', function (e) {
+            if (e.key !== 'aq-theme') return;
+            document.documentElement.setAttribute('data-theme', e.newValue === 'dark' ? 'dark' : 'light');
+            syncThemeButtons();
+        });
+    </script>
+    <style>
+        :root { --surface: #fff; --surface-2: oklch(98.6% .008 230); --surface-3: oklch(96% .012 235); }
+        .theme-toggle.icon-btn { margin-block: -6px; }      /* header button: the header keeps its 20-px text height */
+        @media (max-width: 767.98px) { .theme-toggle.icon-btn { margin-block: -10px; } }
+        .theme-toggle .ic-sun { display: none; }
+        html[data-theme="dark"] .theme-toggle .ic-sun { display: block; }
+        html[data-theme="dark"] .theme-toggle .ic-moon { display: none; }
+        .theme-fab {                       /* sign-in pages: no header, so a corner button */
+            position: fixed; top: 14px; right: 14px; z-index: 70; width: 40px; height: 40px; border-radius: 12px;
+            display: grid; place-items: center; background: var(--surface); color: var(--muted);
+            border: 1px solid var(--line); box-shadow: var(--shadow-card); cursor: pointer;
+        }
+        .theme-fab:hover { color: var(--fg); }
+        .theme-fab svg { width: 18px; height: 18px; }
+
+        /* ── dark ("dim" grey, 2026-11-17 user: "มืดเกินไป ให้เป็นเทาอ่อนๆ"): tokens ── */
+        html[data-theme="dark"] {
+            color-scheme: dark;
+            --bg: oklch(28.5% .012 255);
+            --fg: oklch(95% .006 250);
+            --muted: oklch(82% .014 250);
+            --line: oklch(46% .015 250);
+            --primary: oklch(82% .09 245);
+            --secondary: oklch(40% .016 250);
+            --secondary-fg: oklch(91% .025 240);
+            --accent: oklch(41% .05 160);
+            --accent-fg: oklch(89% .09 160);
+            --success: oklch(76% .13 155);
+            --warn-soft: oklch(42% .05 75);
+            --warn-fg: oklch(90% .09 80);
+            --danger: oklch(77% .15 25);
+            --danger-soft: oklch(41% .07 25);
+            --danger-fg: oklch(90% .06 25);
+            --shadow-card: 0 8px 24px -12px oklch(0% 0 0 / .45);
+            --surface: oklch(35.5% .013 252);
+            --surface-2: oklch(38.5% .014 252);
+            --surface-3: oklch(42% .015 252);
+        }
+        html[data-theme="dark"] body {
+            background:
+                radial-gradient(ellipse at 80% 0%, oklch(37% .035 180 / .35), transparent 50%),
+                radial-gradient(ellipse at 20% 100%, oklch(35% .03 240 / .5), transparent 60%),
+                var(--bg);
+        }
+
+        /* ── dark: shared frame (sidebar, header, cards) ── */
+        html[data-theme="dark"] .sidebar,
+        html[data-theme="dark"] .auth-brand { background: linear-gradient(180deg, oklch(30% .035 250), oklch(33% .035 238) 55%, oklch(36% .035 222)); }
+        html[data-theme="dark"] .nav-item:hover { background: oklch(40% .04 240); }
+        html[data-theme="dark"] .nav-item.active { background: linear-gradient(90deg, oklch(47% .07 228), oklch(50% .065 210)); }
+        html[data-theme="dark"] .icon-btn:hover { background: oklch(100% 0 0 / .09); }
+        html[data-theme="dark"] .panel { background: oklch(32% .013 252 / .94); }
+        html[data-theme="dark"] .item,
+        html[data-theme="dark"] .glass-card,
+        html[data-theme="dark"] .title-ic,
+        html[data-theme="dark"] .stat-card,
+        html[data-theme="dark"] .metric-card,
+        html[data-theme="dark"] .upd-pill,
+        html[data-theme="dark"] .hist-row,
+        html[data-theme="dark"] .occ-chip,
+        html[data-theme="dark"] .tank-card,
+        html[data-theme="dark"] .tank-ic,
+        html[data-theme="dark"] .sys-pill,
+        html[data-theme="dark"] .cam-btn,
+        html[data-theme="dark"] .input-field { background: var(--surface); }
+        html[data-theme="dark"] .time-btn.active { background: var(--surface-3); box-shadow: none; }
+        html[data-theme="dark"] .btn-page.active { background: oklch(52% .16 250); color: #fff; }
+        html[data-theme="dark"] .error-box { border-color: oklch(57% .1 25); }
+        html[data-theme="dark"] .success-box { border-color: oklch(56% .07 160); }
+
+        /* ── dark: home page ── */
+        html[data-theme="dark"] .sys-pill.warn { border-color: oklch(70% .1 80); }
+        html[data-theme="dark"] .sys-pill.off { border-color: var(--line); }
+        html[data-theme="dark"] .tile:not(.is-main):hover,
+        html[data-theme="dark"] .tile:focus-visible { box-shadow: 0 0 0 2px var(--bg), 0 0 0 4px var(--primary); }
+        html[data-theme="dark"] .hist-dot { background: oklch(58% .015 250); }
+        html[data-theme="dark"] .hist-dot.in { background: var(--success); }
+        html[data-theme="dark"] .tank-head { background: linear-gradient(135deg, oklch(39% .03 215), oklch(38.5% .028 170)); }
+        html[data-theme="dark"] .tank-wave path { fill: var(--surface); }
+        html[data-theme="dark"] .metric { background: var(--surface-2); }
+        html[data-theme="dark"] .amber-gradient { border-color: oklch(60% .08 80) !important; }
+        html[data-theme="dark"] .bg-danger,
+        html[data-theme="dark"] .metric-card.bg-danger { border-color: oklch(60% .12 25) !important; }
+        html[data-theme="dark"] .sensor-fault { background: var(--surface-2) !important; }
+        html[data-theme="dark"] .tile { background: oklch(22% .01 250); box-shadow: inset 0 0 0 1px var(--line); }
+        html[data-theme="dark"] input:not(:checked) + .slider { background-color: oklch(52% .015 250); }
+        html[data-theme="dark"] .rng[data-m="temp"] { --c: oklch(80% .12 55); --c-soft: oklch(43% .05 55); }
+        html[data-theme="dark"] .rng[data-m="ph"] { --c: oklch(82% .09 245); --c-soft: oklch(43% .05 250); }
+        html[data-theme="dark"] .rng[data-m="do"] { --c: oklch(82% .08 205); --c-soft: oklch(42% .045 205); }
+        html[data-theme="dark"] .tube { background: oklch(44% .016 250); }
+        html[data-theme="dark"] #guest-inside-badge { background: oklch(40.5% .05 250) !important; }
+        html[data-theme="dark"] .cmd-card[data-tone="bad"] { border-color: oklch(60% .12 25); }
+        html[data-theme="dark"] .alert-filter.is-active { box-shadow: none; }
+        html[data-theme="dark"] .m-chart .mc-band { fill: oklch(78% .13 155); opacity: .2; }
+        html[data-theme="dark"] .m-chart .mc-empty { fill: var(--muted); }
+        html[data-theme="dark"] .m-chart .mc-ok { --c: oklch(84% .09 245); }
+        html[data-theme="dark"] .m-chart .mc-warn { --c: oklch(87% .11 75); }
+        html[data-theme="dark"] .m-chart .mc-bad { --c: oklch(80% .13 25); }
+        html[data-theme="dark"] .m-chart .mc-off { --c: oklch(72% .015 250); }
+
+        /* ── dark: Tailwind colour classes used in the pages (neutrals → surfaces / text greys; tints → dim tints;
+              solid buttons and badges keep their colour) ── */
+        html[data-theme="dark"] .bg-white,
+        html[data-theme="dark"] .bg-white\/60,
+        html[data-theme="dark"] .bg-white\/70,
+        html[data-theme="dark"] .bg-white\/80,
+        html[data-theme="dark"] .hover\:bg-white:hover { background-color: var(--surface); }
+        html[data-theme="dark"] .bg-slate-50,
+        html[data-theme="dark"] .bg-slate-50\/50,
+        html[data-theme="dark"] .bg-slate-50\/60 { background-color: var(--surface-2); }
+        html[data-theme="dark"] .bg-slate-100,
+        html[data-theme="dark"] .hover\:bg-slate-100:hover,
+        html[data-theme="dark"] .disabled\:bg-slate-100:disabled { background-color: var(--surface-3); }
+        html[data-theme="dark"] .bg-slate-200,
+        html[data-theme="dark"] .hover\:bg-slate-200:hover { background-color: oklch(47% .015 250); }
+        html[data-theme="dark"] .bg-slate-300 { background-color: oklch(56% .015 250); }
+        html[data-theme="dark"] .bg-slate-400 { background-color: oklch(63% .015 250); }
+        html[data-theme="dark"] .text-slate-800,
+        html[data-theme="dark"] .text-slate-700,
+        html[data-theme="dark"] .hover\:text-slate-700:hover,
+        html[data-theme="dark"] .hover\:text-slate-600:hover { color: var(--fg); }
+        html[data-theme="dark"] .text-slate-600 { color: oklch(89% .01 250); }
+        html[data-theme="dark"] .text-slate-500 { color: var(--muted); }
+        html[data-theme="dark"] .text-slate-400,
+        html[data-theme="dark"] .text-slate-300 { color: oklch(80% .014 250); }
+        html[data-theme="dark"] .placeholder-slate-400::placeholder { color: oklch(72% .014 250); }
+        html[data-theme="dark"] .border-slate-100,
+        html[data-theme="dark"] .border-slate-100\/80,
+        html[data-theme="dark"] .border-slate-200 { border-color: var(--line); }
+        html[data-theme="dark"] .border-white { border-color: var(--surface); }
+
+        html[data-theme="dark"] .bg-blue-50 { background-color: oklch(40% .035 250); }
+        html[data-theme="dark"] .bg-blue-50\/30,
+        html[data-theme="dark"] .bg-blue-50\/40,
+        html[data-theme="dark"] .hover\:bg-blue-50\/30:hover,
+        html[data-theme="dark"] .hover\:bg-blue-50\/40:hover { background-color: oklch(65% .08 250 / .14); }
+        html[data-theme="dark"] .bg-blue-50\/70 { background-color: oklch(65% .08 250 / .2); }
+        html[data-theme="dark"] .bg-blue-100,
+        html[data-theme="dark"] .hover\:bg-blue-100:hover { background-color: oklch(44% .055 250); }
+        html[data-theme="dark"] .border-blue-100 { border-color: oklch(52% .055 250); }
+        html[data-theme="dark"] .text-blue-700,
+        html[data-theme="dark"] .text-blue-600,
+        html[data-theme="dark"] .hover\:text-blue-700:hover { color: oklch(88% .07 245); }
+        html[data-theme="dark"] .text-blue-500,
+        html[data-theme="dark"] .text-blue-400 { color: oklch(84% .09 245); }
+        html[data-theme="dark"] .focus\:ring-blue-100:focus { --tw-ring-color: oklch(65% .1 250 / .5); }
+
+        html[data-theme="dark"] .bg-red-50,
+        html[data-theme="dark"] .hover\:bg-red-50:hover { background-color: oklch(40% .055 25); }
+        html[data-theme="dark"] .bg-red-100,
+        html[data-theme="dark"] .hover\:bg-red-100:hover { background-color: oklch(44% .07 25); }
+        html[data-theme="dark"] .border-red-100,
+        html[data-theme="dark"] .border-red-200 { border-color: oklch(58% .1 25); }
+        html[data-theme="dark"] .text-red-700,
+        html[data-theme="dark"] .text-red-600,
+        html[data-theme="dark"] .hover\:text-red-600:hover { color: oklch(89% .07 25); }
+        html[data-theme="dark"] .text-red-500,
+        html[data-theme="dark"] .text-red-400 { color: oklch(83% .11 25); }
+
+        html[data-theme="dark"] .bg-amber-50,
+        html[data-theme="dark"] .bg-amber-100,
+        html[data-theme="dark"] .hover\:bg-amber-100:hover { background-color: oklch(42% .05 75); }
+        html[data-theme="dark"] .border-amber-200 { border-color: oklch(60% .08 80); }
+        html[data-theme="dark"] .text-amber-700,
+        html[data-theme="dark"] .text-amber-600,
+        html[data-theme="dark"] .hover\:text-amber-700:hover { color: oklch(91% .09 80); }
+        html[data-theme="dark"] .text-amber-500 { color: oklch(88% .11 75); }
+
+        html[data-theme="dark"] .bg-green-100 { background-color: oklch(41% .05 155); }
+        html[data-theme="dark"] .border-green-200 { border-color: oklch(57% .07 155); }
+        html[data-theme="dark"] .text-green-700,
+        html[data-theme="dark"] .text-green-600 { color: oklch(89% .09 155); }
+
+        html[data-theme="dark"] .bg-orange-50\/70,
+        html[data-theme="dark"] .bg-orange-100 { background-color: oklch(41% .05 55); }
+        html[data-theme="dark"] .border-orange-100 { border-color: oklch(55% .06 55); }
+        html[data-theme="dark"] .text-orange-700,
+        html[data-theme="dark"] .text-orange-500 { color: oklch(89% .08 55); }
+
+        html[data-theme="dark"] .bg-cyan-50\/70,
+        html[data-theme="dark"] .bg-cyan-100 { background-color: oklch(40% .04 210); }
+        html[data-theme="dark"] .border-cyan-100 { border-color: oklch(55% .05 210); }
+        html[data-theme="dark"] .text-cyan-700,
+        html[data-theme="dark"] .text-cyan-600,
+        html[data-theme="dark"] .text-cyan-500 { color: oklch(89% .06 210); }
+        [hidden] { display: none !important; }
+        .check-progress {
+            display: block;
+            width: 100%;
+            height: 9px;
+            appearance: none;
+            overflow: hidden;
+            border: none;
+            border-radius: 6px;
+            background: var(--border);
+            color: var(--primary);
+        }
+        .check-progress::-webkit-progress-bar { background: var(--border); }
+        .check-progress::-webkit-progress-value { background: var(--primary); }
+        .check-progress::-moz-progress-bar { background: var(--primary); }
+        .check-frame { max-width: 62rem; }
+        .check-layout { display: grid; gap: 1rem; align-items: start; }
+        .check-label { margin-bottom: .4rem; color: var(--muted); font-size: .9rem; font-weight: 600; }
+        .check-reading { font-size: clamp(2.15rem, 5vw, 3.2rem); line-height: 1; font-weight: 800; font-variant-numeric: tabular-nums; }
+        .check-choices { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: .35rem; }
+        .check-choices button { min-height: 46px; flex-direction: column; gap: .15rem; padding: .25rem; }
+        .check-choices button.ok .check-mark { color: var(--success-fg); }
+        .check-choices button.bad .check-mark { color: var(--danger-fg); }
+        .check-choices button[aria-current="step"] { outline: 2px solid var(--focus, var(--primary)); outline-offset: 1px; }
+        .check-choices button:disabled { opacity: .6; }
+        .check-choices button .check-mark { display: block; font-size: .82rem; line-height: 1.2; }
+        .check-symbol { font-weight: 800; }
+        .check-legend { display: flex; flex-wrap: wrap; gap: .3rem .8rem; font-size: .875rem; }
+        .check-report { display: grid; gap: .75rem; }
+        .check-report .btn { min-height: 44px; }
+        .check-card { border-top: 3px solid var(--primary); min-width: 0; }
+        @media (min-width: 820px) {
+            .check-layout { grid-template-columns: minmax(0, 1fr) minmax(15rem, 19rem); }
+        }
+    </style>
+</head>
+
+<body>
+
+    <!-- ══ Sidebar (fixed; a drawer below 1024 px) — only pages that exist ══ -->
+    <aside id="sidebar" class="sidebar" aria-label="主選單">
+        <div class="flex items-center gap-2 px-5 py-6 shrink-0">
+            <span class="brand-mark" aria-hidden="true"><svg viewBox="20 22 160 238" fill="none" stroke="currentColor" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"><path d="M28 252 V102 A72 72 0 0 1 172 102 V252 Z"/><path d="M36 168 q8 -6 16 0 t16 0 t16 0 t16 0 t16 0 t16 0 t16 0 t16 0"/><path d="M100 168 V94"/><path d="M100 146 C92 129 78 117 62 114 C67 131 82 144 100 146 Z"/><path d="M100 124 C108 107 122 95 138 92 C133 109 118 122 100 124 Z"/><path d="M100 94 C91 84 91 72 100 62 C109 72 109 84 100 94 Z"/><path d="M72 212 C84 196 112 194 132 212 C112 230 84 228 72 212 Z"/><path d="M72 212 L58 200 Q63 212 58 224 Z"/></svg></span>
+            <div>
+                <div class="brand-word">Aquatic</div>
+                <div class="text-xs leading-tight opacity-90">Smart Aquaponics Lab<br>TCU</div>
+            </div>
+        </div>
+        <nav class="flex-1 min-h-0 overflow-y-auto px-3 space-y-1">
+            <a href="/" class="nav-item" data-nav="home"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 21v-8a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v8"/><path d="M3 10a2 2 0 0 1 .709-1.528l7-6a2 2 0 0 1 2.582 0l7 6A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>首頁</a>
+            <a href="/personnel" class="nav-item" data-nav="personnel"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><path d="M16 3.128a4 4 0 0 1 0 7.744"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><circle cx="9" cy="7" r="4"/></svg>人員管制管理</a>
+            <a href="/history" class="nav-item" data-nav="history"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l4 2"/></svg>進出歷史紀錄</a>
+            <a href="/test" class="nav-item active" data-nav="test" aria-current="page"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="8" height="4" x="8" y="2" rx="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><path d="m9 14 2 2 4-4"/></svg>進出測試</a>
+            <a href="/cameras" class="nav-item" data-nav="cameras"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z"/><circle cx="12" cy="13" r="3"/></svg>攝影機設定</a>
+            <a href="/tank/1" class="nav-item" data-nav="tank1"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22a7 7 0 0 0 7-7c0-2-1-3.9-3-5.5s-3.5-4-4-6.5c-.5 2.5-2 4.9-4 6.5C6 11.1 5 13 5 15a7 7 0 0 0 7 7z"/></svg>魚缸 1</a>
+            <a href="/tank/2" class="nav-item" data-nav="tank2"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22a7 7 0 0 0 7-7c0-2-1-3.9-3-5.5s-3.5-4-4-6.5c-.5 2.5-2 4.9-4 6.5C6 11.1 5 13 5 15a7 7 0 0 0 7 7z"/></svg>魚缸 2</a>
+            <a href="/tank/3" class="nav-item" data-nav="tank3"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22a7 7 0 0 0 7-7c0-2-1-3.9-3-5.5s-3.5-4-4-6.5c-.5 2.5-2 4.9-4 6.5C6 11.1 5 13 5 15a7 7 0 0 0 7 7z"/></svg>魚缸 3</a>
+            <div class="nav-sep"></div>
+            <a href="/register" class="nav-item" title="為新成員建立登入帳號"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M19 8v6"/><path d="M22 11h-6"/></svg>新增帳號</a>
+            <a href="/logout" class="nav-item" title="登出"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m16 17 5-5-5-5"/><path d="M21 12H9"/><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/></svg>登出</a>
+        </nav>
+        <div class="px-5 pt-4 pb-6 text-center shrink-0">
+            <div class="font-bold">慈濟大學</div>
+            <div class="text-xs opacity-90">TzuChi University</div>
+            <div class="mt-3 text-sm tracking-widest opacity-90">科技 × 永續 × 未來</div>
+        </div>
+    </aside>
+    <div id="nav-backdrop" class="backdrop hidden" onclick="toggleNav(false)"></div>
+
+    <div class="main-col">
+        <div class="px-4 pt-4 pb-8 lg:px-6 lg:pt-6">
+            <header class="flex items-center gap-3">
+                <button type="button" class="menu-btn icon-btn -ml-1" onclick="toggleNav(true)" aria-label="開啟選單"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5h16"/><path d="M4 12h16"/><path d="M4 19h16"/></svg></button>
+                <div class="flex min-w-0 items-center gap-2 text-base font-medium t-muted">
+                    <svg class="w-5 h-5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 21v-8a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v8"/><path d="M3 10a2 2 0 0 1 .709-1.528l7-6a2 2 0 0 1 2.582 0l7 6A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg><a href="/" class="hover:underline">首頁</a> <span>/</span> <span id="crumb-current" class="truncate" style="color: var(--fg)">進出測試</span>
+                </div>
+                <div class="ml-auto flex items-center gap-2 text-sm">
+                    <svg class="w-4 h-4 t-primary hidden md:block" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 2v4"/><path d="M16 2v4"/><rect width="18" height="18" x="3" y="4" rx="2"/><path d="M3 10h18"/></svg>
+                    <span id="clock-date" class="hidden md:inline"></span>
+                    <b id="clock-time" class="tabular-nums"></b>
+                    <button type="button" class="theme-toggle icon-btn" onclick="toggleTheme()" aria-pressed="false" aria-label="深色模式" title="切換為深色模式"><svg class="ic-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg><svg class="ic-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/></svg></button>
+                </div>
+            </header>
+
+            <div class="mt-4 flex flex-wrap items-end justify-between gap-4">
+                <div class="flex min-w-0 items-center gap-3">
+                    <span class="title-ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="8" height="4" x="8" y="2" rx="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><path d="m9 14 2 2 4-4"/></svg></span>
+                    <div class="min-w-0">
+                        <h1 class="text-3xl sm:text-4xl font-black">進出測試</h1>
+                        <p class="text-base t-muted">照劇本實際走一次，系統自動比對判定結果，計算正確率</p>
+                    </div>
+                </div>
+                <a href="?mode=practice" id="test-mode-link" class="btn btn-ghost">自由測試</a>
+                <a href="/api/test/export.csv" id="practice-export" hidden class="btn btn-ghost" download><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 15V3"/><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/></svg>匯出 CSV</a>
+            </div>
+
+            <main id="guided-mode" class="mt-5 check-frame" aria-labelledby="check-title">
+                <section class="panel p-4 sm:p-5 mb-4">
+                    <div class="flex flex-wrap items-end justify-between gap-3">
+                        <div>
+                            <h2 id="check-title" class="p-title">進出測試劇本</h2>
+                            <div class="mt-2 text-base" id="check-progress-text">正在載入劇本…</div>
+                        </div>
+                        <div class="text-right" aria-live="polite">
+                            <div class="check-label" id="check-score-label">通過率</div>
+                            <div class="check-reading" id="check-score">—</div>
+                        </div>
+                    </div>
+                    <progress class="check-progress mt-3" id="check-progress" value="0" aria-label="已完成題數"></progress>
+                </section>
+                <div class="box bad mb-4" id="check-msg" role="alert" hidden></div>
+                <div class="check-layout">
+                    <section class="panel p-4 sm:p-5 check-card" id="check-card" aria-label="目前的測試題目"></section>
+                    <aside class="panel p-4 sm:p-5" aria-labelledby="check-nav-title">
+                        <h2 id="check-nav-title" class="p-title">選擇測試題目</h2>
+                        <div class="check-choices mt-3" id="check-nav" aria-describedby="check-legend"></div>
+                        <ul class="check-legend mt-3 t-muted" id="check-legend">
+                            <li><span class="check-symbol" aria-hidden="true">✓</span> 已檢查</li>
+                            <li><span class="check-symbol" aria-hidden="true">◷</span> 測試中／待確認</li>
+                            <li><span class="check-symbol" aria-hidden="true">○</span> 尚未測試</li>
+                        </ul>
+                        <a href="/api/test/export.csv?mode=checklist" class="btn btn-ghost mt-4" download>匯出逐題紀錄 CSV</a>
+                    </aside>
+                </div>
+            </main>
+
+            <main id="practice-mode" class="mt-5 space-y-5" hidden>
+
+                <!-- ── 正確率總覽 ── -->
+                <section class="panel p-4 sm:p-5" aria-labelledby="sum-h">
+                    <h2 id="sum-h" class="p-title flex items-center gap-2"><svg class="h-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 3v16a2 2 0 0 0 2 2h16"/><path d="M18 17V9"/><path d="M13 17V5"/><path d="M8 17v-3"/></svg>正確率總覽</h2>
+                    <div class="mt-4 grid gap-3 grid-cols-2 md:grid-cols-3 xl:grid-cols-6">
+                        <div class="card-s kpi main col-span-2 md:col-span-1">
+                            <div class="kpi-label">整體正確率</div>
+                            <div class="kpi-val" id="k-all">--</div>
+                            <div class="kpi-sub" id="k-all-sub">尚未測試</div>
+                        </div>
+                        <div class="card-s kpi">
+                            <div class="kpi-label">進入辨識率</div>
+                            <div class="kpi-val" id="k-enter">--</div>
+                            <div class="kpi-sub" id="k-enter-sub">&nbsp;</div>
+                        </div>
+                        <div class="card-s kpi">
+                            <div class="kpi-label">離開辨識率</div>
+                            <div class="kpi-val" id="k-exit">--</div>
+                            <div class="kpi-sub" id="k-exit-sub">&nbsp;</div>
+                        </div>
+                        <div class="card-s kpi">
+                            <div class="kpi-label">誤判次數</div>
+                            <div class="kpi-val" id="k-false">--</div>
+                            <div class="kpi-sub">多判的進出 / 訪客</div>
+                        </div>
+                        <div class="card-s kpi">
+                            <div class="kpi-label">平均判定時間</div>
+                            <div class="kpi-val kpi-val-sm" id="k-lat">--</div>
+                            <div class="kpi-sub">從按「開始」算起</div>
+                        </div>
+                        <div class="card-s kpi">
+                            <div class="kpi-label">影子系統（參考）</div>
+                            <div class="kpi-val" id="k-shadow">--</div>
+                            <div class="kpi-sub">只記錄，不影響現行判定</div>
+                        </div>
+                    </div>
+                </section>
+
+                <div class="grid gap-5 xl:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)]">
+
+                    <!-- ── 開始測試 ── -->
+                    <section class="panel p-4 sm:p-5" aria-labelledby="run-h">
+                        <h2 id="run-h" class="p-title flex items-center gap-2"><svg class="h-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 5a2 2 0 0 1 3.008-1.728l11.997 6.998a2 2 0 0 1 .003 3.458l-12 7A2 2 0 0 1 5 19z"/></svg>開始測試</h2>
+
+                        <div id="last-result" class="mt-4" aria-live="polite"></div>
+                        <div id="picker">
+                            <div class="seg mt-4" id="groups" role="tablist" aria-label="劇本分類"></div>
+                            <div class="mt-3 grid gap-2 sm:grid-cols-2" id="sc-list"></div>
+                        </div>
+
+                        <div id="sc-detail" class="mt-5"></div>
+                        <div id="run-msg" class="msg hidden mt-3" role="alert"></div>
+                    </section>
+
+                    <!-- ── 各劇本正確率 ── -->
+                    <section class="panel p-4 sm:p-5" aria-labelledby="per-h">
+                        <h2 id="per-h" class="p-title flex items-center gap-2"><svg class="h-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 6h13"/><path d="M8 12h13"/><path d="M8 18h13"/><path d="M3 6h.01"/><path d="M3 12h.01"/><path d="M3 18h.01"/></svg>各劇本正確率</h2>
+                        <div id="per-list" class="mt-3"></div>
+                        <p class="mt-4 text-sm t-muted leading-relaxed">
+                            判定方式：按「結束」後等該劇本的等待時間，再讀系統自己的紀錄（現行系統的進出、訪客 / 陌生人），時間範圍是「開始前 <span id="pre-sec">5</span> 秒」到「結束後等待時間」。
+                            預期的事件都要有、測試成員沒有多出的進出、訪客人數完全相同，才算正確。旁人經過造成的錯誤，可在紀錄裡「改為正確」。
+                        </p>
+                    </section>
+                </div>
+
+                <!-- ── 測試紀錄 ── -->
+                <section class="panel p-4 sm:p-5" aria-labelledby="log-h">
+                    <div class="flex flex-wrap items-center justify-between gap-2">
+                        <h2 id="log-h" class="p-title flex items-center gap-2"><svg class="h-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l4 2"/></svg>測試紀錄 <span id="log-count" class="pill off plain" style="font-size:13px"></span></h2>
+                        <div class="seg" id="log-filter" role="group" aria-label="篩選紀錄">
+                            <button type="button" data-f="all" class="on">全部</button>
+                            <button type="button" data-f="bad">只看錯誤</button>
+                        </div>
+                    </div>
+                    <div id="trials" class="mt-4 space-y-3"></div>
+                </section>
+
+            </main>
+        </div>
+    </div>
+
+    <script>
+        // --- 側邊選單（< 1024 px 為抽屜）、時鐘（與首頁相同）---
+        function toggleNav(open) {
+            const sb = document.getElementById('sidebar'), bd = document.getElementById('nav-backdrop');
+            if (!sb || !bd) return;
+            sb.classList.toggle('open', open);
+            bd.classList.toggle('hidden', !open);
+        }
+        document.addEventListener('keydown', e => { if (e.key === 'Escape') toggleNav(false); });
+        window.addEventListener('resize', () => { if (window.innerWidth >= 1024) toggleNav(false); });
+        (function shellClock() {
+            const now = new Date(), d = document.getElementById('clock-date'), t = document.getElementById('clock-time');
+            if (d) d.innerText = now.toLocaleDateString('zh-TW', { year: 'numeric', month: 'long', day: 'numeric', weekday: 'short' });
+            if (t) t.innerText = now.toLocaleTimeString('zh-TW', { hour12: false });
+            setTimeout(shellClock, 1005 - now.getMilliseconds());
+        })();
+    </script>
+
+    <script>
+        // ── 進出測試 (2026-12-02): /api/test/* (access_test.py). Read-only towards the access-control system: the server
+        //    reads system_events.log / door_shadow_log back after each run and scores it. ──
+        const $ = id => document.getElementById(id);
+        function esc(s) {
+            return String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+        }
+        const TYPE_ZH = { ENTER: '進入', EXIT: '離開' };
+        let SETUP = null, STATE = null, ROOM = null, GUESTS = null;
+        let group = 'enter', selId = null, skew = 0, pollTimer = null, logFilter = 'all', lastActiveKey = null;
+        let noteDraft = '', waitKick = false;
+        const picks = {};       // role → face_folder
+        const openDetails = new Set();
+        const guided = new URLSearchParams(location.search).get('mode') !== 'practice';
+        const checkPicks = recall('check-picks', {});
+        let checkId = null, checkKey = null, checkBusy = false, retryId = null;
+        $('guided-mode').hidden = !guided;
+        $('practice-mode').hidden = guided;
+        $('practice-export').hidden = guided;
+        if (!guided) {
+            $('test-mode-link').href = '/test';
+            $('test-mode-link').textContent = '逐題測試';
+        }
+
+        // per-viewer conveniences only (last scenario / members); the page works the same without them
+        function store(k, v) { try { localStorage.setItem('aq-test-' + k, JSON.stringify(v)); } catch (e) {} }
+        function recall(k, d) {
+            try { const v = localStorage.getItem('aq-test-' + k); return v == null ? d : JSON.parse(v); } catch (e) { return d; }
+        }
+        let dismissed = recall('dismissed', 0);
+
+        async function api(url, opt) {
+            const r = await fetch(url, opt);
+            if (r.status === 401) { location.href = '/login'; throw new Error('請重新登入'); }
+            let d = {};
+            try { d = await r.json(); } catch (e) {}
+            if (!r.ok) throw new Error(d.error || `伺服器錯誤（${r.status}）`);
+            return d;
+        }
+        const post = (url, body) => api(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body || {}) });
+
+        const nowS = () => (Date.now() + skew) / 1000;
+        const hms = ts => new Date(ts * 1000).toLocaleTimeString('zh-TW', { hour12: false });
+        const mdhm = ts => { const d = new Date(ts * 1000); return `${d.getMonth() + 1}/${d.getDate()} ${hms(ts)}`; };
+        const mmss = s => { s = Math.max(0, Math.round(s)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
+        const pct = v => v == null ? '--' : `${Number.isInteger(v) ? v : v.toFixed(1)}<small>%</small>`;
+        const scenario = id => SETUP.scenarios.find(s => s.id === id);
+        const member = folder => (SETUP.members || []).find(m => m.face_folder === folder);
+        const dn = who => (member(who) || {}).name || who;                 // shadow lines hold face folders
+        const isQuestion = id => SETUP.checklist.some(q => q.id === id);
+        const practiceTrials = () => STATE.trials.filter(t => !isQuestion(t.scenario));
+        const activeTrial = () => STATE ? practiceTrials().find(t => t.status !== 'done') : null;
+        const roleHtml = text => esc(text).replace(/([AB])/g, '<span class="role">$1</span>');
+
+        function showMsg(text) {
+            const el = $(guided ? 'check-msg' : 'run-msg');
+            el.textContent = text || '';
+            if (guided) el.hidden = !text;
+            else el.classList.toggle('hidden', !text);
+        }
+
+        function expectChips(sc, people) {
+            const out = sc.expect.map(([t, r]) => {
+                const m = people && people[r];
+                return `<span class="chip ${t === 'ENTER' ? 'in' : 'out'}">${TYPE_ZH[t]} ${m ? esc(m.name) : `<span class="role">${r}</span>`}</span>`;
+            });
+            Object.entries(sc.guests || {}).forEach(([k, n]) => out.push(`<span class="chip">${esc(k)} ${n} 人</span>`));
+            if (sc.guest_out) out.push(`<span class="chip out">訪客離開 ${sc.guest_out} 人</span>`);
+            if (!out.length) out.push('<span class="chip">不應有進出判定</span>');
+            return out.join(' ');
+        }
+
+        // ── scenario picker ──
+        function renderGroups() {
+            $('groups').innerHTML = SETUP.groups.map(([id, name]) => {
+                const n = SETUP.scenarios.filter(s => s.group === id).length;
+                return `<button type="button" role="tab" aria-selected="${id === group}" class="${id === group ? 'on' : ''}" data-g="${id}">${esc(name)} · ${n}</button>`;
+            }).join('');
+        }
+        function renderList() {
+            const per = STATE ? Object.fromEntries(STATE.summary.per_scenario.map(p => [p.id, p])) : {};
+            $('sc-list').innerHTML = SETUP.scenarios.filter(s => s.group === group).map(s => {
+                const p = per[s.id];
+                const score = p && p.n ? `<span class="chip n ${p.ok === p.n ? 'in' : 'bad'}">${p.ok}/${p.n} 正確</span>` : '<span class="chip n">未測</span>';
+                return `<button type="button" class="sc-item ${s.id === selId ? 'on' : ''}" data-s="${s.id}" aria-pressed="${s.id === selId}">
+                    <div class="sc-title">${esc(s.title)}</div><div class="sc-meta">${expectChips(s, null)} ${score}</div></button>`;
+            }).join('');
+        }
+        function select(id) { selId = id; store('sc', id); renderList(); renderDetail(); }
+
+        function ensurePicks(sc) {
+            const ms = (SETUP.members || []).filter(m => m.active).map(m => m.face_folder);
+            sc.roles.forEach((r, i) => {
+                const taken = sc.roles.slice(0, i).map(q => picks[q]);
+                if (!ms.includes(picks[r]) || taken.includes(picks[r])) picks[r] = ms.find(f => !taken.includes(f)) || ms[0];
+            });
+        }
+        function chosenPeople(sc) {
+            const people = {};
+            sc.roles.forEach(r => { const m = member(picks[r]); if (m) people[r] = m; });
+            return people;
+        }
+
+        function preCheck(sc, people) {
+            if (!sc.pre) return null;
+            if (!ROOM) return { cls: 'info', text: '正在讀取系統目前狀態…' };
+            const inside = new Set((ROOM.occupants || []).map(o => o.face_folder));
+            const nm = r => esc(people[r] ? people[r].name : r);
+            const need = { A_out: [['A', false]], AB_out: [['A', false], ['B', false]],
+                           A_in: [['A', true]], AB_in: [['A', true], ['B', true]],
+                           ABC_in: [['A', true], ['B', true], ['C', true]],
+                           A_in_B_out: [['A', true], ['B', false]], only_A_in: [['A', true]] }[sc.pre];
+            if (sc.pre === 'only_A_in' && inside.size !== 1) {
+                return { cls: 'warn', text: '請確認在室名單只有 A。' };
+            }
+            if (need) {
+                const bad = need.filter(([r, want]) => people[r] && inside.has(people[r].face_folder) !== want);
+                if (!bad.length) return { cls: 'ok', text: '✓ 系統目前狀態符合：' + need.map(([r, w]) => `${nm(r)} ${w ? '在室內' : '不在室內'}`).join('、') };
+                return { cls: 'warn', text: bad.map(([r, w]) => w
+                    ? `系統目前認為 ${nm(r)} <b>不在室內</b> → 先讓 ${nm(r)} 從正門進來，等首頁顯示在室內`
+                    : `系統目前認為 ${nm(r)} <b>在室內</b> → 先讓 ${nm(r)} 從正門出去，等首頁顯示已離開`).join('<br>')
+                    + '<br>（也可以照樣開始，結果會照實記錄）' };
+            }
+            if (sc.pre === 'nobody_in') {
+                const names = (ROOM.occupants || []).map(o => esc(o.name));
+                return names.length
+                    ? { cls: 'warn', text: `系統目前認為室內有成員：${names.join('、')} → 要先從正門出去，不然非成員會被判成「訪客」而不是「陌生人」` }
+                    : { cls: 'ok', text: '✓ 系統目前狀態符合：室內沒有成員' };
+            }
+            if (sc.pre === 'guest_in') {
+                if (!GUESTS) return { cls: 'info', text: '正在讀取今日訪客…' };
+                const g = GUESTS.filter(v => v.inside);
+                return g.length
+                    ? { cls: 'ok', text: `✓ 有 ${g.length} 位訪客仍在室內（${g.map(v => esc(v.in) + ' 進入').join('、')}）` }
+                    : { cls: 'warn', text: '今日訪客中沒有「仍在室內」的訪客 → 先做「成員帶訪客進門」' };
+            }
+            return null;
+        }
+        function updatePre() {
+            const box = $('pre-box'), sc = selId && scenario(selId);
+            if (!box || !sc || activeTrial()) return;
+            const pc = preCheck(sc, chosenPeople(sc));
+            if (pc) { box.className = `box ${pc.cls} mt-3`; box.innerHTML = pc.text; }
+        }
+
+        function renderDetail() {
+            const act = activeTrial();
+            $('picker').classList.toggle('hidden', !!act);
+            if (act) { renderActive(act); return; }
+            const sc = selId && scenario(selId);
+            if (!sc) { $('sc-detail').innerHTML = ''; return; }
+            ensurePicks(sc);
+            const people = chosenPeople(sc);
+            const ms = (SETUP.members || []).filter(m => m.active);
+            const selects = sc.roles.map(r => `<div><label class="lbl" for="pick-${r}">成員 <span class="role">${r}</span></label>
+                <select id="pick-${r}" class="field" data-role="${r}">${ms.map(m =>
+                    `<option value="${esc(m.face_folder)}" ${picks[r] === m.face_folder ? 'selected' : ''}>${esc(m.name)}</option>`).join('')}</select></div>`).join('');
+            const dup = sc.roles.length > 1 && new Set(sc.roles.map(r => picks[r])).size < sc.roles.length;
+            const noMembers = sc.roles.length > 0 && !ms.length;
+            const pc = preCheck(sc, people);
+            $('sc-detail').innerHTML = `
+                <div class="d-title">${esc(sc.title)}</div>
+                <div class="mt-2 flex flex-wrap items-center gap-2"><span class="d-sub" style="margin:0">預期結果</span>${expectChips(sc, people)}</div>
+                ${sc.note ? `<div class="box warn mt-3">${esc(sc.note)}</div>` : ''}
+                ${noMembers ? '<div class="box bad mt-3">讀不到成員名單（資料庫是否開著？）</div>' : ''}
+                ${selects ? `<div class="mt-4 grid gap-3 ${sc.roles.length > 1 ? 'sm:grid-cols-2' : 'sm:max-w-xs'}">${selects}</div>` : ''}
+                ${dup ? '<div class="box bad mt-3">A 和 B 要選不同的人</div>' : ''}
+                ${pc ? `<div class="box ${pc.cls} mt-3" id="pre-box">${pc.text}</div>` : ''}
+                <div class="mt-4"><div class="d-sub">劇本步驟</div><ol class="steps">${sc.steps.map(s => `<li><span>${roleHtml(s)}</span></li>`).join('')}</ol></div>
+                <div class="mt-4"><label class="lbl" for="note">備註（選填）</label>
+                    <input id="note" class="field" type="text" maxlength="200" placeholder="例如：光線較暗、戴口罩" value="${esc(noteDraft)}"></div>
+                <div class="mt-5 flex flex-wrap items-center gap-3">
+                    <button type="button" class="btn btn-primary btn-big" data-act="start" ${dup || noMembers ? 'disabled' : ''}>開始</button>
+                    <span class="text-sm t-muted">按下後照步驟做，做完按「結束」；結束後約 ${sc.wait} 秒出結果。</span>
+                </div>`;
+        }
+
+        function renderActive(t) {
+            const sc = scenario(t.scenario);
+            const people = t.people || {};
+            const who = Object.entries(people).map(([r, m]) => `<span class="role">${r}</span> ${esc(m.name)}`).join('　');
+            if (t.status === 'running') {
+                $('sc-detail').innerHTML = `<div class="live-box">
+                    <div class="flex flex-wrap items-center gap-2"><span class="pill warn">測試中 #${t.id}</span><span class="d-title">${esc(t.title)}</span></div>
+                    ${who ? `<div class="mt-2 text-base">${who}</div>` : ''}
+                    <div class="mt-3 flex flex-wrap items-end gap-x-6 gap-y-2">
+                        <div><div class="d-sub" style="margin:0">已進行</div><div class="big-num" id="run-clock">${mmss(nowS() - t.start_ts)}</div></div>
+                        <div class="flex flex-wrap items-center gap-2 pb-2"><span class="d-sub" style="margin:0">預期</span>${expectChips(sc, people)}</div>
+                    </div>
+                    <ol class="steps mt-4">${sc.steps.map(s => `<li><span>${roleHtml(s)}</span></li>`).join('')}</ol>
+                    <div class="mt-5 flex flex-wrap gap-3">
+                        <button type="button" class="btn btn-primary btn-big" data-act="end" data-id="${t.id}">結束</button>
+                        <button type="button" class="btn btn-ghost" data-act="cancel" data-id="${t.id}">取消這次測試</button>
+                    </div></div>`;
+            } else {
+                $('sc-detail').innerHTML = `<div class="live-box">
+                    <div class="flex flex-wrap items-center gap-2"><span class="pill ok">等待判定 #${t.id}</span><span class="d-title">${esc(t.title)}</span></div>
+                    ${who ? `<div class="mt-2 text-base">${who}</div>` : ''}
+                    <div class="mt-3 text-base">系統判定需要一點時間（離開通常 30–60 秒），請稍等</div>
+                    <div class="big-num mt-1" id="wait-clock">${mmss(t.end_ts + sc.wait - nowS())}</div>
+                    <div class="mt-2 text-sm t-muted">倒數結束後會自動顯示結果，不用重新整理。</div></div>`;
+            }
+        }
+
+        function renderLast() {
+            const el = $('last-result');
+            const t = STATE && practiceTrials().find(x => x.status === 'done');
+            if (!t || activeTrial() || t.id === dismissed || nowS() - ((t.result || {}).evaluated_at || 0) > 600) { el.innerHTML = ''; return; }
+            const r = t.result;
+            const got = r.live.found.map(f => `${TYPE_ZH[f.type]} ${esc(f.who)}（${Math.round(f.latency)} 秒）`)
+                .concat(Object.entries(r.guests.new).filter(([, n]) => n).map(([k, n]) => `${esc(k)} ${n} 人`));
+            el.innerHTML = `<div class="box ${t.final ? 'ok' : 'bad'}">
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                    <b style="font-size:19px">#${t.id} ${esc(t.title)}：${t.final ? '✓ 正確' : '✗ 錯誤'}</b>
+                    <button type="button" class="btn btn-ghost btn-sm" data-act="dismiss" data-id="${t.id}">知道了</button></div>
+                <div class="mt-1">${r.reasons.length ? r.reasons.map(esc).join('；') : (got.length ? '系統判定：' + got.join('、') : '系統沒有多判任何進出')}</div></div>`;
+        }
+
+        // ── summary ──
+        function renderSummary() {
+            const s = STATE.summary;
+            $('k-all').innerHTML = pct(s.pct);
+            $('k-all-sub').textContent = s.n ? `${s.ok} / ${s.n} 次正確${s.manual ? `（含人工判定 ${s.manual} 次）` : ''}` : '尚未測試';
+            [['ENTER', 'k-enter'], ['EXIT', 'k-exit']].forEach(([k, id]) => {
+                const e = s.events[k];
+                $(id).innerHTML = e ? pct(e.pct) : '--';
+                $(id + '-sub').textContent = e ? `判到 ${e.found} / 應有 ${e.expected}` : '尚無資料';
+            });
+            $('k-false').innerHTML = s.n ? `${s.false_events}<small>次</small>` : '--';
+            const la = s.latency || {};
+            const lt = k => la[k] && la[k].avg != null ? `${TYPE_ZH[k]} ${Math.round(la[k].avg)} 秒` : null;
+            $('k-lat').innerHTML = [lt('ENTER'), lt('EXIT')].filter(Boolean).join('<br>') || '--';
+            $('k-shadow').innerHTML = pct(s.shadow.pct);
+        }
+        function renderPer() {
+            const per = STATE.summary.per_scenario;
+            $('per-list').innerHTML = SETUP.groups.map(([g, name]) => `<div class="per-group">${esc(name)}</div>` +
+                per.filter(p => p.group === g).map(p => {
+                    const cls = p.pct == null || p.pct >= 80 ? '' : p.pct >= 50 ? 'mid' : 'low';
+                    return `<div class="per-row"><div><div class="font-semibold">${esc(p.title)}</div>
+                        <div class="bar ${cls} mt-1"><i style="width:${p.pct || 0}%"></i></div></div>
+                        <div class="cnt">${p.n ? `${p.ok} / ${p.n} 次` : '尚未測試'}</div>
+                        <div class="pct">${p.pct == null ? '--' : (Number.isInteger(p.pct) ? p.pct : p.pct.toFixed(1)) + '%'}</div></div>`;
+                }).join('')).join('');
+        }
+
+        // ── trial list ──
+        function evLine(cls, text) { return `<div class="${cls}">${text}</div>`; }
+        function detail(r) {
+            const L = ['<div class="h">現行系統（網頁、Telegram、資料庫）</div>'];
+            const lv = r.live;
+            lv.found.forEach(e => L.push(evLine('ev-ok', `${e.time} ${TYPE_ZH[e.type]} ${esc(e.who)}（${esc(e.detail)}）`)));
+            lv.missing.forEach(e => L.push(evLine('ev-bad', `沒有判到${TYPE_ZH[e.type]}：${esc(e.who)}`)));
+            lv.extra.forEach(e => L.push(evLine('ev-bad', `${e.time} 多判${TYPE_ZH[e.type]}：${esc(e.who)}（${esc(e.detail)}）`)));
+            lv.others.forEach(e => L.push(evLine('ev-info', `${e.time} 其他成員${TYPE_ZH[e.type]}：${esc(e.who)}（${esc(e.detail)}）`)));
+            if (!lv.found.length && !lv.missing.length && !lv.extra.length && !lv.others.length) L.push(evLine('ev-info', '這段時間沒有進出判定'));
+            L.push('<div class="h">訪客 / 陌生人</div>');
+            if (r.guests.lines.length) r.guests.lines.forEach(e => L.push(evLine('ev-info ev-line', `${e.time} ${esc(e.type)} ${esc(e.detail)}`)));
+            else L.push(evLine('ev-info', '這段時間沒有訪客判定'));
+            r.guests.reasons.forEach(x => L.push(evLine('ev-bad', esc(x))));
+            L.push('<div class="h">影子系統（參考，只記錄）</div>');
+            const sh = r.shadow;
+            sh.found.forEach(e => L.push(evLine('ev-ok', `${e.time} ${TYPE_ZH[e.type]} ${esc(dn(e.who))}（${esc(e.detail)}）`)));
+            sh.missing.forEach(e => L.push(evLine('ev-bad', `沒有判到${TYPE_ZH[e.type]}：${esc(e.who)}`)));
+            sh.extra.forEach(e => L.push(evLine('ev-bad', `${e.time} 多判${TYPE_ZH[e.type]}：${esc(dn(e.who))}（${esc(e.detail)}）`)));
+            (r.shadow_lines || []).forEach(e => L.push(evLine('ev-info', `${e.time} 默默改為在室內（CORRECT）：${esc(dn(e.who))}`)));
+            if (!sh.found.length && !sh.missing.length && !sh.extra.length && !(r.shadow_lines || []).length) L.push(evLine('ev-info', '這段時間沒有影子判定'));
+            L.push(`<div class="ev-line" style="margin-top:6px">讀取的時間範圍：${hms(r.window[0])} – ${hms(r.window[1])}</div>`);
+            return L.join('');
+        }
+        function trialCard(t) {
+            const sc = scenario(t.scenario) || { title: t.title, expect: [], guests: {}, guest_out: 0 };
+            const people = t.people || {};
+            const who = Object.entries(people).map(([r, m]) => `${r}=${esc(m.name)}`).join(' ');
+            let cls = 'wait', verdict;
+            if (t.status === 'running') verdict = '<span class="pill warn">測試中</span>';
+            else if (t.status === 'waiting') verdict = '<span class="pill off">等待判定</span>';
+            else {
+                cls = t.final ? 'ok' : 'bad';
+                verdict = `<span class="pill ${t.final ? 'ok' : 'bad'}">${t.final ? '正確' : '錯誤'}</span>` + (t.manual != null ? ' <span class="chip">人工判定</span>' : '');
+            }
+            const r = t.result;
+            let body = '', acts = '';
+            if (r) {
+                const got = r.live.found.map(f => `<span class="chip ${f.type === 'ENTER' ? 'in' : 'out'}">${TYPE_ZH[f.type]} ${esc(f.who)} · ${Math.round(f.latency)} 秒</span>`);
+                r.live.extra.forEach(e => got.push(`<span class="chip bad">${TYPE_ZH[e.type]} ${esc(e.who)} ${e.time}</span>`));
+                Object.entries(r.guests.new).forEach(([k, n]) => { if (n) got.push(`<span class="chip">${esc(k)} ${n} 人</span>`); });
+                if (r.guests.out) got.push(`<span class="chip out">訪客離開 ${r.guests.out} 人</span>`);
+                body = `<div class="trial-why"><span class="t-muted">系統判定：</span>${got.length ? got.join(' ') : '<span class="chip">沒有判定</span>'}</div>`;
+                if (r.reasons.length) body += `<div class="trial-why" style="color:var(--danger-fg)">${r.reasons.map(esc).join('；')}</div>`;
+                if (t.manual != null) body += `<div class="trial-why t-muted">人工判定為「${t.manual ? '正確' : '錯誤'}」${t.manual_note ? '：' + esc(t.manual_note) : ''}${t.manual_by ? `（${esc(t.manual_by)}）` : ''}</div>`;
+                body += `<details data-id="${t.id}" ${openDetails.has(t.id) ? 'open' : ''}><summary>詳細紀錄</summary><div class="ev-list">${detail(r)}</div></details>`;
+                acts = '<div class="actions">'
+                    + (t.manual !== true ? `<button type="button" class="btn btn-ghost btn-sm" data-act="judge" data-v="true" data-id="${t.id}">改為正確</button>` : '')
+                    + (t.manual !== false ? `<button type="button" class="btn btn-ghost btn-sm" data-act="judge" data-v="false" data-id="${t.id}">改為錯誤</button>` : '')
+                    + (t.manual != null ? `<button type="button" class="btn btn-ghost btn-sm" data-act="judge" data-v="null" data-id="${t.id}">恢復自動判定</button>` : '')
+                    + `<button type="button" class="btn btn-ghost btn-sm" data-act="reeval" data-id="${t.id}">重新判定</button>`
+                    + `<button type="button" class="btn btn-danger btn-sm" data-act="del" data-id="${t.id}">刪除</button></div>`;
+            }
+            const meta = [mdhm(t.start_ts) + (t.end_ts ? ' – ' + hms(t.end_ts) : ''), who, t.by ? '測試者 ' + esc(t.by) : '',
+                          t.note ? '備註：' + esc(t.note) : '', t.auto_closed ? '忘了按結束，3 小時後自動結束' : ''].filter(Boolean).join(' · ');
+            return `<article class="trial ${cls}">
+                <div class="trial-head"><span class="trial-title">#${t.id} ${esc(t.title)}</span>${verdict}</div>
+                <div class="trial-meta">${meta}</div>
+                <div class="trial-why"><span class="t-muted">預期：</span>${expectChips(sc, people)}</div>
+                ${body}${acts}</article>`;
+        }
+        function renderTrials() {
+            document.querySelectorAll('#trials details[data-id]').forEach(d => {
+                const id = Number(d.dataset.id);
+                if (d.open) openDetails.add(id); else openDetails.delete(id);
+            });
+            const all = practiceTrials();
+            const list = logFilter === 'bad' ? all.filter(t => t.final === false) : all;
+            $('log-count').textContent = all.length ? `${all.length} 次` : '';
+            $('log-count').classList.toggle('hidden', !all.length);
+            $('trials').innerHTML = list.length ? list.map(trialCard).join('')
+                : `<div class="empty">${all.length ? '沒有錯誤的紀錄' : '還沒有測試紀錄。選一個劇本，按「開始」。'}</div>`;
+        }
+
+
+        function checkPeople(question) {
+            const people = {};
+            const available = SETUP.members.filter(m => m.active);
+            for (const role of question.roles) {
+                const m = available.find(m => m.face_folder === checkPicks[role]);
+                if (m) people[role] = m;
+            }
+            return people;
+        }
+
+        function updateCheckPre() {
+            const box = $('check-pre');
+            if (!box || !checkId) return;
+            const question = SETUP.checklist.find(q => q.id === checkId);
+            const people = checkPeople(question);
+            const pc = question.roles.every(role => people[role]) ? preCheck(question, people) : null;
+            box.hidden = !pc;
+            if (pc) {
+                box.className = 'box mt-3 ' + pc.cls;
+                box.innerHTML = pc.text;
+            }
+            const startButton = $('check-start');
+            if (startButton) {
+                startButton.disabled = checkBusy || !!STATE.checklist.pending_id
+                    || STATE.trials.some(t => t.status !== 'done')
+                    || question.roles.some(role => !people[role])
+                    || new Set(question.roles.map(role => checkPicks[role])).size !== question.roles.length;
+            }
+        }
+
+        function updateCheckClock() {
+            const clock = $('check-clock');
+            const item = STATE?.checklist.items.find(item => item.id === checkId);
+            const trial = item && STATE.trials.find(t => t.id === item.trial_id);
+            if (!clock || !trial) return;
+            const question = SETUP.checklist.find(q => q.id === checkId);
+            const waiting = trial.status === 'waiting';
+            const left = trial.start_ts + (question.min_run || 0) - nowS();
+            clock.textContent = mmss(waiting ? trial.end_ts + question.wait - nowS() : nowS() - trial.start_ts);
+            const end = $('check-end');
+            if (end) end.disabled = checkBusy || left > 0;
+            const min = $('check-min');
+            if (min) min.textContent = left > 0 ? '還需觀察 ' + mmss(left) : '已達最短觀察時間';
+        }
+
+        function renderChecklist(force = false) {
+            const progress = STATE.checklist;
+            const repeatsAvailable = progress.runs !== undefined;
+            if (!repeatsAvailable) {
+                progress.items.forEach(i => {
+                    i.runs = i.final === null ? 0 : 1;
+                    i.passed_runs = i.final === true ? 1 : 0;
+                    i.pct = i.runs ? i.passed_runs * 100 : null;
+                });
+            }
+            if (!checkId) checkId = progress.pending_id || progress.next_id;
+            $('check-progress').value = progress.completed;
+            $('check-progress').max = progress.total;
+            $('check-progress-text').textContent = `已完成 ${progress.completed} / ${progress.total} 題 · 已判定 ${progress.runs ?? progress.completed} 次`;
+            $('check-score-label').textContent = progress.complete ? '整體平均通過率' : '已完成題目的平均通過率';
+            $('check-score').textContent = progress.pct == null ? '—' : progress.pct + '%';
+            const item = progress.items.find(item => item.id === checkId);
+            const runs = STATE.trials.filter(t => t.scenario === checkId);
+            const latest = runs.find(t => t.id === item?.trial_id);
+            const retrying = retryId === checkId && latest?.final != null;
+            const trial = retrying ? null : latest;
+            const question = SETUP.checklist.find(q => q.id === checkId);
+            const practice = activeTrial();
+            const other = progress.pending_id === checkId ? null : progress.pending_id || practice?.title;
+            const blocker = other ? `<div class="box warn mt-3" role="status">
+                請先完成目前的測試（${esc(other)}）再開始新的一次。
+                <a class="underline" href="${progress.pending_id ? '/test' : '/test?mode=practice'}">前往目前的測試</a>
+            </div>` : '';
+            const key = JSON.stringify([progress, checkId, retrying, trial?.status, trial?.result?.evaluated_at, other]);
+            if (!force && key === checkKey) { updateCheckClock(); return; }
+            checkKey = key;
+            $('check-nav').innerHTML = progress.items.map(i => {
+                const pending = i.id === progress.pending_id || (!repeatsAvailable && i.trial_id != null && !i.runs);
+                const status = pending ? (i.runs ? '重測中' : '待完成') : i.runs ? '已檢查' : '尚未測試';
+                const symbol = pending ? '◷' : i.runs ? '✓' : '○';
+                const score = i.runs ? i.pct + '%' : '';
+                const cls = i.pct === 100 ? 'ok' : i.pct === 0 ? 'bad' : '';
+                return `<button type="button" class="btn btn-ghost btn-sm ${cls}" data-check-open="${i.id}" ${i.id === checkId ? 'aria-current="step"' : ''}
+                    aria-label="${i.id} ${status}${score ? '，通過率 ' + score : ''}">
+                    <span>${i.id.slice(2)} <span class="check-symbol" aria-hidden="true">${symbol}</span></span>
+                    <span class="check-mark">${score || (pending ? '待完成' : '未測')}</span></button>`;
+            }).join('');
+
+            const card = $('check-card');
+            if (!question) {
+                card.innerHTML = `<h3 class="d-title" id="check-current" tabindex="-1">已完成全部 ${progress.total} 題</h3>
+                    <p class="mt-3">整體平均通過率 ${progress.pct}%（各題權重相同）。</p>
+                    <p class="mt-3">可從題目進度查看歷次結果與證據，或選擇題目再測一次。</p>`;
+                return;
+            }
+            const nav = progress.next_id === checkId ? '' : `<button type="button" class="btn btn-primary btn-big" data-check-action="next">${progress.complete ? '看總分' : '前往 ' + progress.next_id}</button>`;
+            const steps = `<div class="mt-4"><h4 class="font-semibold">操作步驟</h4><ol class="steps">${question.steps.map(s => `<li><span>${esc(s)}</span></li>`).join('')}</ol></div>`;
+            const evidence = `<details class="mt-4"><summary>未通過時查看的紀錄</summary><p class="mt-2">${esc(question.diagnostics)}（${esc(question.reference)}）</p></details>`;
+            const waitDescription = question.id === 'S-12' ? '離開後立即按「結束」，系統會觀察 61 分鐘。' : `依步驟完成後按「結束」，約 ${question.wait} 秒後產生結果。`;
+            let section = '';
+            if (!trial) {
+                const options = SETUP.members.filter(m => m.active);
+                const pickers = question.roles.map(role => `<div><label class="lbl" for="check-role-${role}">成員 ${role}</label>
+                    <select class="field" id="check-role-${role}" data-check-role="${role}">
+                        <option value="">請選擇成員</option>${options.map(m => `<option value="${esc(m.face_folder)}" ${checkPicks[role] === m.face_folder ? 'selected' : ''}>${esc(m.name)}</option>`).join('')}
+                    </select></div>`).join('');
+                section = `${steps}
+                    ${pickers ? `<div class="mt-4 grid gap-3 sm:grid-cols-3">${pickers}</div>` : ''}
+                    <div id="check-pre" hidden></div>
+                    ${blocker}
+                    ${pickers && !options.length ? '<div class="box warn mt-3">目前讀不到可選的成員名單。</div>' : ''}
+                    <p class="mt-4 text-sm t-muted">${waitDescription}</p>
+                    <button type="button" id="check-start" class="btn btn-primary btn-big mt-3" data-check-action="start">${retrying ? '開始重測' : '開始這一題'}</button>
+                    ${retrying ? '<button type="button" class="btn btn-ghost mt-3" data-check-action="back">返回本題結果</button>' : ''}`;
+            } else if (trial.status !== 'done') {
+                const running = trial.status === 'running';
+                const names = Object.entries(trial.people).map(([role, member]) => `${role} ${esc(member.name)}`).join('、');
+                section = `<div class="live-box mt-4">
+                    <div class="d-sub">${running ? '測試中' : '等待系統核對'}</div>
+                    <div class="big-num" id="check-clock">0:00</div>
+                    ${names ? `<p>${names}</p>` : ''}
+                    ${running ? steps : '<p>倒數結束後會自動核對本次的系統紀錄。</p>'}
+                    ${running && question.min_run ? '<p id="check-min" class="mt-2"></p>' : ''}
+                    <div class="mt-4 flex flex-wrap gap-2">
+                        ${running ? '<button type="button" id="check-end" class="btn btn-primary btn-big" data-check-action="end">結束</button>' : ''}
+                        <button type="button" class="btn btn-ghost" data-check-action="cancel">取消這次測試</button>
+                    </div>
+                </div>`;
+            } else {
+                const result = trial.result;
+                const final = trial.final;
+                const reviewed = trial.manual != null;
+                const verdict = result.unavailable ? '紀錄暫時無法讀取' : final === true ? '通過 · 100%' : final === false ? '未通過 · 0%' : '系統紀錄符合，請確認其餘證據';
+                const observations = result.live.found.map(e => `${e.time} ${TYPE_ZH[e.type]} ${esc(e.who)}`)
+                    .concat(Object.entries(result.guests.new).filter(([, n]) => n).map(([kind, n]) => `${esc(kind)} ${n} 人`));
+                const review = final === null && !result.unavailable
+                    ? `<div class="check-report mt-4">
+                        <h4 class="font-semibold">人工確認</h4><p>${esc(question.review)}</p>
+                        <div><label class="lbl" for="check-evidence">證據或觀察紀錄</label>
+                        <textarea id="check-evidence" class="field" rows="2" maxlength="200" placeholder="例如 Telegram 到達時間或截圖檔名"></textarea></div>
+                        <div class="flex flex-wrap gap-2">
+                            <button type="button" class="btn btn-primary" data-check-action="pass">證據符合</button>
+                            <button type="button" class="btn btn-ghost" data-check-action="fail">證據不符</button>
+                        </div>
+                    </div>` : '';
+                section = `<div class="box mt-4 ${final === true ? 'ok' : final === false ? 'bad' : 'info'}"><strong>${verdict}</strong>
+                    ${result.reasons.length ? `<ul class="mt-2">${result.reasons.map(reason => `<li>${esc(reason)}</li>`).join('')}</ul>` : ''}
+                    ${observations.length ? `<p class="mt-2">${observations.join('、')}</p>` : ''}
+                    ${reviewed ? `<p class="mt-2">觀察紀錄 ${esc(trial.manual_note)}</p>` : ''}
+                </div>
+                ${result.unavailable ? '<div class="mt-3 flex flex-wrap gap-2"><button type="button" class="btn btn-primary" data-check-action="evaluate">重新讀取紀錄</button><button type="button" class="btn btn-ghost" data-check-action="cancel">取消這次測試</button></div>' : ''}
+                ${review}
+                <details class="mt-3"><summary>查看系統事件與時間</summary><div class="ev-list">${detail(result)}</div></details>
+                ${final !== null ? `<div class="mt-5 flex flex-wrap gap-2">
+                    ${nav}${repeatsAvailable ? `<button type="button" class="btn btn-ghost btn-big" data-check-action="retry">再測一次</button>` : ''}
+                </div>${repeatsAvailable ? blocker : ''}` : ''}`;
+            }
+            const history = runs.filter(t => t.id !== trial?.id && t.final !== null).map(t =>
+                `<details class="mt-2"><summary>#${t.id} · ${mdhm(t.start_ts)} · ${t.final ? '通過' : '未通過'}</summary>
+                ${t.manual_note ? `<p class="mt-2">${esc(t.manual_note)}</p>` : ''}
+                ${t.result.reasons.length ? `<p class="mt-2">${t.result.reasons.map(esc).join('；')}</p>` : ''}
+                <div class="ev-list">${detail(t.result)}</div></details>`).join('');
+            card.innerHTML = `<div class="check-label">${question.id} · 第 ${progress.items.indexOf(item) + 1} / ${progress.total} 題 · ${esc(question.kind)}</div>
+                <h3 class="d-title" id="check-current" tabindex="-1">${esc(question.title)}</h3>
+                <div class="mt-3"><h4 class="font-semibold">預期系統行為</h4><p class="mt-1">${esc(question.expected_behavior)}</p></div>
+                ${item.runs ? `<p class="mt-2 font-semibold">本題通過率 ${item.pct}%（${item.passed_runs} / ${item.runs} 次）</p>` : ''}
+                ${section}
+                ${history ? `<section class="mt-5"><h4 class="font-semibold">先前測試紀錄</h4>${history}</section>` : ''}
+                ${evidence}`;
+            updateCheckPre();
+            updateCheckClock();
+        }
+
+        $('check-nav').addEventListener('click', e => {
+            const button = e.target.closest('[data-check-open]');
+            if (!button || checkBusy) return;
+            checkId = button.dataset.checkOpen;
+            retryId = null;
+            showMsg('');
+            renderChecklist();
+            $('check-current')?.focus();
+        });
+
+        $('check-card').addEventListener('change', e => {
+            if (!e.target.matches('[data-check-role]')) return;
+            checkPicks[e.target.dataset.checkRole] = e.target.value;
+            store('check-picks', checkPicks);
+            updateCheckPre();
+        });
+
+        $('check-card').addEventListener('click', async e => {
+            const button = e.target.closest('[data-check-action]');
+            if (!button || button.disabled || checkBusy) return;
+            const action = button.dataset.checkAction;
+            if (action === 'retry' || action === 'back') {
+                retryId = action === 'retry' ? checkId : null;
+                showMsg('');
+                renderChecklist();
+                $('check-current')?.focus();
+                return;
+            }
+            if (action === 'next') {
+                retryId = null;
+                checkId = STATE.checklist.next_id;
+                showMsg('');
+                renderChecklist(true);
+                $('check-current')?.focus();
+                return;
+            }
+            const item = STATE.checklist.items.find(item => item.id === checkId);
+            const trialUrl = '/api/test/trials/' + item.trial_id;
+            if (action === 'cancel' && !confirm('取消這次測試並重做這一題？')) return;
+            checkBusy = true;
+            button.disabled = true;
+            try {
+                if (action === 'start') {
+                    const question = SETUP.checklist.find(q => q.id === checkId);
+                    await post('/api/test/trials', { scenario: question.id, people: checkPeople(question) });
+                    retryId = null;
+                } else if (action === 'end' || action === 'evaluate') {
+                    await post(trialUrl + '/' + action);
+                } else if (action === 'cancel') {
+                    await api(trialUrl, { method: 'DELETE' });
+                } else {
+                    const evidence = $('check-evidence');
+                    if (!evidence.value.trim()) {
+                        evidence.focus();
+                        throw new Error('請先填寫證據或觀察紀錄。');
+                    }
+                    await post(trialUrl + '/judge', { manual: action === 'pass', note: evidence.value.trim() });
+                }
+                showMsg('');
+                await loadState();
+            } catch (error) {
+                showMsg(error.message);
+            } finally {
+                checkBusy = false;
+                button.disabled = false;
+                updateCheckPre();
+                updateCheckClock();
+            }
+        });
+
+        // ── data ──
+        async function loadState() {
+            STATE = await api('/api/test/state');
+            skew = STATE.now * 1000 - Date.now();
+            if (guided) renderChecklist();
+            else {
+                const act = activeTrial();
+                const key = act ? `${act.id}:${act.status}` : '';
+                renderSummary(); renderPer(); renderList(); renderTrials(); renderLast();
+                if (key !== lastActiveKey) { lastActiveKey = key; renderDetail(); }
+            }
+            schedule();
+        }
+        function schedule() {
+            clearTimeout(pollTimer);
+            pollTimer = setTimeout(() => loadState().catch(err => { showMsg(err.message); schedule(); }), activeTrial() || (guided && STATE.trials.some(t => t.status !== 'done')) ? 3000 : 20000);
+        }
+        async function loadRoom() {
+            try { ROOM = await api('/api/room/status'); } catch (e) {}
+            try { const g = await api('/api/guests/today'); GUESTS = g.guests || []; } catch (e) { GUESTS = GUESTS || []; }
+            if (guided) updateCheckPre();
+            else updatePre();
+        }
+
+        // ── events ──
+        $('groups').addEventListener('click', e => {
+            const b = e.target.closest('button[data-g]');
+            if (!b) return;
+            group = b.dataset.g;
+            store('group', group);
+            renderGroups();
+            const cur = selId && scenario(selId);
+            if (!cur || cur.group !== group) select((SETUP.scenarios.find(s => s.group === group) || {}).id);
+            else renderList();
+        });
+        $('sc-list').addEventListener('click', e => { const b = e.target.closest('[data-s]'); if (b) select(b.dataset.s); });
+        $('sc-detail').addEventListener('change', e => {
+            const s = e.target.closest('select[data-role]');
+            if (!s) return;
+            picks[s.dataset.role] = s.value;
+            store('picks', picks);
+            renderDetail();
+        });
+        $('sc-detail').addEventListener('input', e => { if (e.target.id === 'note') noteDraft = e.target.value; });
+        $('log-filter').addEventListener('click', e => {
+            const b = e.target.closest('button[data-f]');
+            if (!b) return;
+            logFilter = b.dataset.f;
+            [...$('log-filter').children].forEach(x => x.classList.toggle('on', x === b));
+            renderTrials();
+        });
+        document.addEventListener('click', async e => {
+            const b = e.target.closest('[data-act]');
+            if (!b || b.disabled) return;
+            const id = Number(b.dataset.id), act = b.dataset.act;
+            if (act === 'dismiss') { dismissed = id; store('dismissed', id); renderLast(); return; }
+            b.disabled = true;
+            try {
+                if (act === 'start') {
+                    const sc = scenario(selId), people = {};
+                    sc.roles.forEach(r => { const m = member(picks[r]); if (m) people[r] = { face_folder: m.face_folder, name: m.name }; });
+                    await post('/api/test/trials', { scenario: sc.id, people, note: noteDraft });
+                    noteDraft = '';
+                } else if (act === 'end') {
+                    await post(`/api/test/trials/${id}/end`);
+                } else if (act === 'cancel') {
+                    if (!confirm('取消這次測試？這筆紀錄會刪除。')) return;
+                    await api(`/api/test/trials/${id}`, { method: 'DELETE' });
+                } else if (act === 'judge') {
+                    const v = JSON.parse(b.dataset.v);
+                    let note = '';
+                    if (v !== null) {
+                        note = prompt(v ? '改為「正確」的原因（選填）' : '改為「錯誤」的原因（選填）', '');
+                        if (note === null) return;
+                    }
+                    await post(`/api/test/trials/${id}/judge`, { manual: v, note });
+                } else if (act === 'reeval') {
+                    await post(`/api/test/trials/${id}/evaluate`);
+                } else if (act === 'del') {
+                    if (!confirm(`刪除測試 #${id}？`)) return;
+                    await api(`/api/test/trials/${id}`, { method: 'DELETE' });
+                }
+                showMsg('');
+                await loadState();
+            } catch (err) {
+                showMsg(err.message);
+            } finally {
+                b.disabled = false;
+            }
+        });
+
+        setInterval(() => {
+            if (guided) { updateCheckClock(); return; }
+            const act = activeTrial();
+            if (!act) return;
+            const sc = scenario(act.scenario);
+            const rc = $('run-clock');
+            if (rc && act.status === 'running') rc.textContent = mmss(nowS() - act.start_ts);
+            const wc = $('wait-clock');
+            if (wc && act.status === 'waiting') {
+                const left = act.end_ts + sc.wait - nowS();
+                wc.textContent = mmss(left);
+                if (left <= -1 && !waitKick) { waitKick = true; loadState().catch(() => {}).finally(() => { waitKick = false; }); }
+            }
+        }, 1000);
+        setInterval(loadRoom, 5000);
+
+        (async function init() {
+            try {
+                SETUP = await api('/api/test/setup');
+                if (guided) {
+                    await loadState();
+                    await loadRoom();
+                    return;
+                }
+                $('pre-sec').textContent = SETUP.pre_sec;
+                Object.assign(picks, recall('picks', {}));
+                group = recall('group', 'enter');
+                if (!SETUP.groups.some(g => g[0] === group)) group = 'enter';
+                const s = recall('sc', null);
+                selId = SETUP.scenarios.some(x => x.id === s && x.group === group) ? s : (SETUP.scenarios.find(x => x.group === group) || {}).id;
+                renderGroups();
+                await loadState();
+                loadRoom();
+            } catch (err) {
+                showMsg(err.message);
+            }
+        })();
+    </script>
+</body>
+
+</html>

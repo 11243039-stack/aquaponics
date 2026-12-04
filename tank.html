@@ -4,221 +4,501 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <link rel="icon" href="favicon.ico" type="image/x-icon">
+    <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><rect width='64' height='64' rx='14' fill='%2313213C'/><svg x='14' y='7' width='36' height='50' viewBox='20 22 160 238' fill='none' stroke='%23C9A55C' stroke-width='14' stroke-linecap='round' stroke-linejoin='round'><path d='M28 252 V102 A72 72 0 0 1 172 102 V252 Z'/><path d='M36 168 q8 -6 16 0 t16 0 t16 0 t16 0 t16 0 t16 0 t16 0 t16 0'/><path d='M100 168 V94'/><path d='M100 146 C92 129 78 117 62 114 C67 131 82 144 100 146 Z'/><path d='M100 124 C108 107 122 95 138 92 C133 109 118 122 100 124 Z'/><path d='M100 94 C91 84 91 72 100 62 C109 72 109 84 100 94 Z'/><path d='M72 212 C84 196 112 194 132 212 C112 230 84 228 72 212 Z'/><path d='M72 212 L58 200 Q63 212 58 224 Z'/></svg></svg>">
     <title>魚缸 - AQUATIC</title>
     <script src="https://cdn.tailwindcss.com"></script>
     <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700;900&family=Josefin+Sans:wght@600&display=swap">
     <style>
-        @import url('https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@300;400;500;600;700&display=swap');
-
-        body { font-family: 'Noto Sans TC', sans-serif; background: linear-gradient(160deg, #cffafe 0%, #e0f2fe 55%, #dcfce7 100%); overflow-x: hidden; margin: 0; }
-
-        .ocean { position: fixed; top: 0; left: 0; width: 100%; height: 100%; z-index: -1; overflow: hidden; }
-        .fish-shadow { position: absolute; fill: rgba(14,116,144,0.13); animation: swim-forward linear infinite; }
-        .leaf-float  { position: absolute; animation: float-around ease-in-out infinite; transform-origin: center; }
-
-        @keyframes swim-forward {
-            0%   { transform: translateX(110vw) translateY(0px);   }
-            25%  { transform: translateX(75vw)  translateY(-18px); }
-            50%  { transform: translateX(45vw)  translateY(12px);  }
-            75%  { transform: translateX(15vw)  translateY(-10px); }
-            100% { transform: translateX(-20vw) translateY(0px);   }
+        /* Tank page in the home-page style (2026-11-14): shared sidebar/header, value cards, history charts. */
+        :root {
+            --bg: oklch(96.5% .015 220);
+            --fg: oklch(24% .05 250);
+            --muted: oklch(50% .04 245);
+            --line: oklch(91% .02 230);
+            --primary: oklch(52% .16 250);
+            --secondary: oklch(94% .03 230);
+            --secondary-fg: oklch(30% .08 250);
+            --accent: oklch(93% .06 160);
+            --accent-fg: oklch(45% .13 160);
+            --success: oklch(65% .16 155);
+            --warn-soft: oklch(96% .05 85);
+            --warn-fg: oklch(52% .13 60);
+            --danger: oklch(58% .22 27);
+            --danger-soft: oklch(95% .04 20);
+            --danger-fg: oklch(49% .19 27);
+            --shadow-card: 0 8px 30px -12px oklch(40% .1 240 / .18);
+            --sidebar-w: 224px;
         }
-        @keyframes float-around {
-            0%, 100% { transform: translateY(0px)   rotate(0deg);  }
-            25%       { transform: translateY(-22px) rotate(8deg);  }
-            50%       { transform: translateY(-38px) rotate(-4deg); }
-            75%       { transform: translateY(-18px) rotate(10deg); }
+        body {
+            font-family: 'Noto Sans TC', 'Microsoft JhengHei', 'PingFang TC', system-ui, sans-serif;
+            color: var(--fg); margin: 0; min-height: 100vh; overflow-x: hidden;
+            background:
+                radial-gradient(ellipse at 80% 0%, oklch(90% .06 160 / .6), transparent 50%),
+                radial-gradient(ellipse at 20% 100%, oklch(90% .05 220), transparent 60%),
+                var(--bg);
         }
-
-        .glass-card   { background: rgba(255,255,255,0.82); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); border: 1px solid rgba(255,255,255,0.55); border-radius: 1.5rem; box-shadow: 0 8px 32px rgba(14,116,144,0.08); }
-        .glass-header { background: rgba(255,255,255,0.92); backdrop-filter: blur(15px); border-bottom: 1px solid rgba(255,255,255,0.4); }
-
-        .plant-gradient { background: linear-gradient(135deg, #10b981 0%, #059669 100%); color: white; }
-        .water-gradient  { background: linear-gradient(135deg, #0ea5e9 0%, #06b6d4 100%); color: white; }
-        .fish-gradient   { background: linear-gradient(135deg, #3b82f6 0%, #2563eb 100%); color: white; }
-        .bg-danger {
-            background: linear-gradient(135deg, #ef4444 0%, #b91c1c 100%) !important;
-            box-shadow: 0 0 20px rgba(239,68,68,0.7);
-            color: white !important;
-            animation: shake 0.4s infinite !important;
+        .t-muted { color: var(--muted); }
+        .t-primary { color: var(--primary); }
+        .sep { border-color: var(--line); }
+        /* logo A (2026-11-28): arch mark in the text colour (white on the blue sidebar), no tile + spaced wordmark */ .brand-mark { flex-shrink: 0; margin-right: 6px; color: inherit; display: block; } .brand-mark svg { width: 37px; height: 55px; display: block; } .brand-word { font-family: 'Josefin Sans', 'Noto Sans TC', system-ui, sans-serif; font-size: 21px; font-weight: 600; letter-spacing: .16em; text-transform: uppercase; line-height: 1.15; }
+        .panel {
+            position: relative; background: oklch(100% 0 0 / .85); border: 1px solid var(--line); border-radius: 20px;
+            box-shadow: var(--shadow-card); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
         }
-        @keyframes shake {
-            0%  { transform: translate(1px,1px)   rotate(0deg);  }
-            20% { transform: translate(-3px,0px)  rotate(1deg);  }
-            40% { transform: translate(1px,-1px)  rotate(1deg);  }
-            60% { transform: translate(-3px,1px)  rotate(0deg);  }
-            80% { transform: translate(-1px,-1px) rotate(1deg);  }
-            100%{ transform: translate(1px,-2px)  rotate(-1deg); }
+        .item { background: #fff; border-radius: 14px; box-shadow: var(--shadow-card); }
+        .p-title { font-size: 18px; font-weight: 700; }
+        .h-ic { width: 24px; height: 24px; flex-shrink: 0; color: var(--primary); }
+        .link-more { display: inline-flex; align-items: center; gap: 4px; padding: 6px 0; font-size: 14px; color: var(--primary); text-decoration: none; white-space: nowrap; }
+        .link-more:hover { text-decoration: underline; }
+        .link-more svg { width: 16px; height: 16px; }
+        .title-ic { width: 60px; height: 60px; border-radius: 16px; display: grid; place-items: center; flex-shrink: 0; background: #fff; color: var(--primary); box-shadow: var(--shadow-card); }
+        .title-ic svg { width: 32px; height: 32px; }
+        .pill { display: inline-flex; align-items: center; gap: 6px; padding: 2px 10px; border-radius: 999px; font-size: 12px; font-weight: 700; white-space: nowrap; }
+        .pill::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: currentColor; flex-shrink: 0; }
+        .pill.ok { background: var(--accent); color: var(--accent-fg); }
+        .pill.ok::before { background: var(--success); }
+        .pill.warn { background: var(--warn-soft); color: var(--warn-fg); }
+        .pill.bad { background: var(--danger-soft); color: var(--danger-fg); }
+        .pill.off { background: var(--secondary); color: var(--muted); }
+        .pill.plain::before { display: none; }
+        /* ── sidebar (a drawer below 1024 px) ── */
+        .sidebar {
+            position: fixed; inset: 0 auto 0 0; width: var(--sidebar-w); z-index: 60; display: flex; flex-direction: column;
+            background: linear-gradient(180deg, oklch(36% .13 255), oklch(41% .12 240) 55%, oklch(47% .1 218));
+            color: oklch(97% .01 230); transition: transform .2s ease;
         }
-
-        .time-btn { transition: all 0.2s; }
-        .time-btn.active { background: #1e3a5f; color: white; }
-        .time-btn:not(.active) { background: rgba(255,255,255,0.8); color: #475569; }
-        .time-btn:not(.active):hover { background: white; }
+        .nav-item {
+            display: flex; align-items: center; gap: 14px; padding: 12px 16px; border-radius: 12px;
+            color: inherit; font-size: 14px; font-weight: 500; text-decoration: none; transition: background .15s;
+        }
+        .nav-item:hover { background: oklch(45% .12 245); }
+        .nav-item.active { background: linear-gradient(90deg, oklch(48% .12 225), oklch(53% .11 205)); color: #fff; font-weight: 700; box-shadow: var(--shadow-card); }
+        .nav-item svg { width: 20px; height: 20px; flex-shrink: 0; }
+        .nav-sep { height: 1px; margin: 10px 8px; background: oklch(100% 0 0 / .14); }
+        .backdrop { position: fixed; inset: 0; z-index: 55; background: oklch(24% .05 250 / .35); }
+        .main-col { min-height: 100vh; }
+        .icon-btn {
+            width: 32px; height: 32px; display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0;
+            border-radius: 9px; color: var(--muted); transition: background .15s, color .15s;
+        }
+        .icon-btn:hover { background: oklch(52% .16 250 / .08); color: var(--fg); }
+        .icon-btn svg { width: 18px; height: 18px; }
+        @media (max-width: 767.98px) { .icon-btn { width: 40px; height: 40px; } }
+        @media (min-width: 1024px) {
+            .main-col { margin-left: var(--sidebar-w); }
+            .menu-btn, .backdrop { display: none !important; }
+        }
+        @media (max-width: 1023.98px) {
+            .sidebar { transform: translateX(-100%); }
+            .sidebar.open { transform: translateX(0); box-shadow: 0 12px 40px oklch(24% .05 250 / .35); }
+        }
+        @media (prefers-reduced-motion: reduce) { .sidebar { transition: none; } }
+        /* tank page: 3 value cards (state classes keep the names the script toggles) + history charts */
+        .metric-card { position: relative; background: #fff; border: 1px solid var(--line); border-radius: 18px; box-shadow: var(--shadow-card); padding: 16px 18px; transition: background .2s, border-color .2s; }
+        .mc-head { display: flex; align-items: center; gap: 10px; }
+        .mc-ic { width: 40px; height: 40px; border-radius: 12px; display: grid; place-items: center; flex-shrink: 0; background: var(--secondary); color: var(--primary); }
+        .mc-ic svg { width: 22px; height: 22px; }
+        .mc-val { margin-top: 12px; font-size: 46px; font-weight: 900; line-height: 1.05; font-variant-numeric: tabular-nums; white-space: nowrap; }
+        .mc-unit { margin-left: 6px; font-size: 18px; font-weight: 500; color: var(--muted); }
+        .mc-sub { margin-top: 6px; font-size: 12px; color: var(--muted); }
+        .plant-gradient, .fish-gradient, .water-gradient { }      /* normal */
+        .metric-card.bg-danger { background: var(--danger-soft); border-color: oklch(84% .09 25); animation: danger-ring 1.6s ease-in-out infinite; }
+        .metric-card.bg-danger .mc-val { color: var(--danger); }
+        @keyframes danger-ring { 50% { box-shadow: 0 0 0 5px oklch(58% .22 27 / .15); } }
+        .metric-card.glass-card .mc-val { color: var(--muted); }      /* no data / offline */
+        .upd-pill { display: inline-flex; align-items: center; gap: 8px; padding: 7px 16px; border-radius: 999px; background: #fff; box-shadow: var(--shadow-card); font-size: 13px; color: var(--muted); }
+        .upd-pill svg { width: 16px; height: 16px; color: var(--primary); }
+        .upd-pill b { color: var(--fg); font-weight: 700; }
+        .seg { display: inline-flex; gap: 4px; padding: 4px; border-radius: 12px; background: var(--secondary); }
+        .time-btn { padding: 5px 12px; border-radius: 9px; font-size: 13px; font-weight: 700; color: var(--muted); transition: background .15s, color .15s; }
+        .time-btn:hover { color: var(--fg); }
+        .time-btn.active { background: #fff; color: var(--primary); box-shadow: 0 1px 4px oklch(40% .1 240 / .18); }
+        @media (prefers-reduced-motion: reduce) { .metric-card.bg-danger { animation: none; } }
+        @media (max-width: 639.98px) {       /* phone: 3 compact cards in one row */
+            .metric-card { padding: 12px 8px; text-align: center; border-radius: 14px; }
+            .mc-head { flex-direction: column; gap: 6px; }
+            .mc-head .pill { margin-left: 0 !important; }
+            .mc-ic { display: none; }
+            .mc-val { margin-top: 6px; font-size: 26px; }
+            .mc-unit { display: block; margin: 2px 0 0; font-size: 12px; }
+            .mc-sub { font-size: 12px; }
+            .time-btn { min-height: 38px; padding: 5px 10px; }
+        }
     </style>
+    <!-- THEME:BEGIN — light / dark mode (2026-11-17). The SAME block sits in all 6 pages (index, tank, personnel,
+         history, login, register): change one, copy it to the others. Light = each page's own colours, untouched;
+         dark = only the overrides below (html[data-theme="dark"] …). The choice is kept per browser in
+         localStorage 'aq-theme' and set before the page is drawn, so there is no light flash. -->
+    <script>
+        (function () {
+            var t = null;
+            try { t = localStorage.getItem('aq-theme'); } catch (e) {}
+            document.documentElement.setAttribute('data-theme', t === 'dark' ? 'dark' : 'light');
+        })();
+        function syncThemeButtons() {
+            var dark = document.documentElement.getAttribute('data-theme') === 'dark';
+            document.querySelectorAll('.theme-toggle').forEach(function (b) {
+                b.setAttribute('aria-pressed', dark ? 'true' : 'false');
+                b.title = dark ? '切換為淺色模式' : '切換為深色模式';
+            });
+        }
+        function toggleTheme() {
+            var dark = document.documentElement.getAttribute('data-theme') !== 'dark';
+            document.documentElement.setAttribute('data-theme', dark ? 'dark' : 'light');
+            try { localStorage.setItem('aq-theme', dark ? 'dark' : 'light'); } catch (e) {}
+            syncThemeButtons();
+        }
+        document.addEventListener('DOMContentLoaded', syncThemeButtons);
+        // another open page of this site switched → follow it
+        window.addEventListener('storage', function (e) {
+            if (e.key !== 'aq-theme') return;
+            document.documentElement.setAttribute('data-theme', e.newValue === 'dark' ? 'dark' : 'light');
+            syncThemeButtons();
+        });
+    </script>
+    <style>
+        :root { --surface: #fff; --surface-2: oklch(98.6% .008 230); --surface-3: oklch(96% .012 235); }
+        .theme-toggle.icon-btn { margin-block: -6px; }      /* header button: the header keeps its 20-px text height */
+        @media (max-width: 767.98px) { .theme-toggle.icon-btn { margin-block: -10px; } }
+        .theme-toggle .ic-sun { display: none; }
+        html[data-theme="dark"] .theme-toggle .ic-sun { display: block; }
+        html[data-theme="dark"] .theme-toggle .ic-moon { display: none; }
+        .theme-fab {                       /* sign-in pages: no header, so a corner button */
+            position: fixed; top: 14px; right: 14px; z-index: 70; width: 40px; height: 40px; border-radius: 12px;
+            display: grid; place-items: center; background: var(--surface); color: var(--muted);
+            border: 1px solid var(--line); box-shadow: var(--shadow-card); cursor: pointer;
+        }
+        .theme-fab:hover { color: var(--fg); }
+        .theme-fab svg { width: 18px; height: 18px; }
+
+        /* ── dark ("dim" grey, 2026-11-17 user: "มืดเกินไป ให้เป็นเทาอ่อนๆ"): tokens ── */
+        html[data-theme="dark"] {
+            color-scheme: dark;
+            --bg: oklch(28.5% .012 255);
+            --fg: oklch(95% .006 250);
+            --muted: oklch(82% .014 250);
+            --line: oklch(46% .015 250);
+            --primary: oklch(82% .09 245);
+            --secondary: oklch(40% .016 250);
+            --secondary-fg: oklch(91% .025 240);
+            --accent: oklch(41% .05 160);
+            --accent-fg: oklch(89% .09 160);
+            --success: oklch(76% .13 155);
+            --warn-soft: oklch(42% .05 75);
+            --warn-fg: oklch(90% .09 80);
+            --danger: oklch(77% .15 25);
+            --danger-soft: oklch(41% .07 25);
+            --danger-fg: oklch(90% .06 25);
+            --shadow-card: 0 8px 24px -12px oklch(0% 0 0 / .45);
+            --surface: oklch(35.5% .013 252);
+            --surface-2: oklch(38.5% .014 252);
+            --surface-3: oklch(42% .015 252);
+        }
+        html[data-theme="dark"] body {
+            background:
+                radial-gradient(ellipse at 80% 0%, oklch(37% .035 180 / .35), transparent 50%),
+                radial-gradient(ellipse at 20% 100%, oklch(35% .03 240 / .5), transparent 60%),
+                var(--bg);
+        }
+
+        /* ── dark: shared frame (sidebar, header, cards) ── */
+        html[data-theme="dark"] .sidebar,
+        html[data-theme="dark"] .auth-brand { background: linear-gradient(180deg, oklch(30% .035 250), oklch(33% .035 238) 55%, oklch(36% .035 222)); }
+        html[data-theme="dark"] .nav-item:hover { background: oklch(40% .04 240); }
+        html[data-theme="dark"] .nav-item.active { background: linear-gradient(90deg, oklch(47% .07 228), oklch(50% .065 210)); }
+        html[data-theme="dark"] .icon-btn:hover { background: oklch(100% 0 0 / .09); }
+        html[data-theme="dark"] .panel { background: oklch(32% .013 252 / .94); }
+        html[data-theme="dark"] .item,
+        html[data-theme="dark"] .glass-card,
+        html[data-theme="dark"] .title-ic,
+        html[data-theme="dark"] .stat-card,
+        html[data-theme="dark"] .metric-card,
+        html[data-theme="dark"] .upd-pill,
+        html[data-theme="dark"] .hist-row,
+        html[data-theme="dark"] .occ-chip,
+        html[data-theme="dark"] .tank-card,
+        html[data-theme="dark"] .tank-ic,
+        html[data-theme="dark"] .sys-pill,
+        html[data-theme="dark"] .cam-btn,
+        html[data-theme="dark"] .input-field { background: var(--surface); }
+        html[data-theme="dark"] .time-btn.active { background: var(--surface-3); box-shadow: none; }
+        html[data-theme="dark"] .btn-page.active { background: oklch(52% .16 250); color: #fff; }
+        html[data-theme="dark"] .error-box { border-color: oklch(57% .1 25); }
+        html[data-theme="dark"] .success-box { border-color: oklch(56% .07 160); }
+
+        /* ── dark: home page ── */
+        html[data-theme="dark"] .sys-pill.warn { border-color: oklch(70% .1 80); }
+        html[data-theme="dark"] .sys-pill.off { border-color: var(--line); }
+        html[data-theme="dark"] .tile:not(.is-main):hover,
+        html[data-theme="dark"] .tile:focus-visible { box-shadow: 0 0 0 2px var(--bg), 0 0 0 4px var(--primary); }
+        html[data-theme="dark"] .hist-dot { background: oklch(58% .015 250); }
+        html[data-theme="dark"] .hist-dot.in { background: var(--success); }
+        html[data-theme="dark"] .tank-head { background: linear-gradient(135deg, oklch(39% .03 215), oklch(38.5% .028 170)); }
+        html[data-theme="dark"] .tank-wave path { fill: var(--surface); }
+        html[data-theme="dark"] .metric { background: var(--surface-2); }
+        html[data-theme="dark"] .amber-gradient { border-color: oklch(60% .08 80) !important; }
+        html[data-theme="dark"] .bg-danger,
+        html[data-theme="dark"] .metric-card.bg-danger { border-color: oklch(60% .12 25) !important; }
+        html[data-theme="dark"] .sensor-fault { background: var(--surface-2) !important; }
+        html[data-theme="dark"] .tile { background: oklch(22% .01 250); box-shadow: inset 0 0 0 1px var(--line); }
+        html[data-theme="dark"] input:not(:checked) + .slider { background-color: oklch(52% .015 250); }
+        html[data-theme="dark"] .rng[data-m="temp"] { --c: oklch(80% .12 55); --c-soft: oklch(43% .05 55); }
+        html[data-theme="dark"] .rng[data-m="ph"] { --c: oklch(82% .09 245); --c-soft: oklch(43% .05 250); }
+        html[data-theme="dark"] .rng[data-m="do"] { --c: oklch(82% .08 205); --c-soft: oklch(42% .045 205); }
+        html[data-theme="dark"] .tube { background: oklch(44% .016 250); }
+        html[data-theme="dark"] #guest-inside-badge { background: oklch(40.5% .05 250) !important; }
+        html[data-theme="dark"] .cmd-card[data-tone="bad"] { border-color: oklch(60% .12 25); }
+        html[data-theme="dark"] .alert-filter.is-active { box-shadow: none; }
+        html[data-theme="dark"] .m-chart .mc-band { fill: oklch(78% .13 155); opacity: .2; }
+        html[data-theme="dark"] .m-chart .mc-empty { fill: var(--muted); }
+        html[data-theme="dark"] .m-chart .mc-ok { --c: oklch(84% .09 245); }
+        html[data-theme="dark"] .m-chart .mc-warn { --c: oklch(87% .11 75); }
+        html[data-theme="dark"] .m-chart .mc-bad { --c: oklch(80% .13 25); }
+        html[data-theme="dark"] .m-chart .mc-off { --c: oklch(72% .015 250); }
+
+        /* ── dark: Tailwind colour classes used in the pages (neutrals → surfaces / text greys; tints → dim tints;
+              solid buttons and badges keep their colour) ── */
+        html[data-theme="dark"] .bg-white,
+        html[data-theme="dark"] .bg-white\/60,
+        html[data-theme="dark"] .bg-white\/70,
+        html[data-theme="dark"] .bg-white\/80,
+        html[data-theme="dark"] .hover\:bg-white:hover { background-color: var(--surface); }
+        html[data-theme="dark"] .bg-slate-50,
+        html[data-theme="dark"] .bg-slate-50\/50,
+        html[data-theme="dark"] .bg-slate-50\/60 { background-color: var(--surface-2); }
+        html[data-theme="dark"] .bg-slate-100,
+        html[data-theme="dark"] .hover\:bg-slate-100:hover,
+        html[data-theme="dark"] .disabled\:bg-slate-100:disabled { background-color: var(--surface-3); }
+        html[data-theme="dark"] .bg-slate-200,
+        html[data-theme="dark"] .hover\:bg-slate-200:hover { background-color: oklch(47% .015 250); }
+        html[data-theme="dark"] .bg-slate-300 { background-color: oklch(56% .015 250); }
+        html[data-theme="dark"] .bg-slate-400 { background-color: oklch(63% .015 250); }
+        html[data-theme="dark"] .text-slate-800,
+        html[data-theme="dark"] .text-slate-700,
+        html[data-theme="dark"] .hover\:text-slate-700:hover,
+        html[data-theme="dark"] .hover\:text-slate-600:hover { color: var(--fg); }
+        html[data-theme="dark"] .text-slate-600 { color: oklch(89% .01 250); }
+        html[data-theme="dark"] .text-slate-500 { color: var(--muted); }
+        html[data-theme="dark"] .text-slate-400,
+        html[data-theme="dark"] .text-slate-300 { color: oklch(80% .014 250); }
+        html[data-theme="dark"] .placeholder-slate-400::placeholder { color: oklch(72% .014 250); }
+        html[data-theme="dark"] .border-slate-100,
+        html[data-theme="dark"] .border-slate-100\/80,
+        html[data-theme="dark"] .border-slate-200 { border-color: var(--line); }
+        html[data-theme="dark"] .border-white { border-color: var(--surface); }
+
+        html[data-theme="dark"] .bg-blue-50 { background-color: oklch(40% .035 250); }
+        html[data-theme="dark"] .bg-blue-50\/30,
+        html[data-theme="dark"] .bg-blue-50\/40,
+        html[data-theme="dark"] .hover\:bg-blue-50\/30:hover,
+        html[data-theme="dark"] .hover\:bg-blue-50\/40:hover { background-color: oklch(65% .08 250 / .14); }
+        html[data-theme="dark"] .bg-blue-50\/70 { background-color: oklch(65% .08 250 / .2); }
+        html[data-theme="dark"] .bg-blue-100,
+        html[data-theme="dark"] .hover\:bg-blue-100:hover { background-color: oklch(44% .055 250); }
+        html[data-theme="dark"] .border-blue-100 { border-color: oklch(52% .055 250); }
+        html[data-theme="dark"] .text-blue-700,
+        html[data-theme="dark"] .text-blue-600,
+        html[data-theme="dark"] .hover\:text-blue-700:hover { color: oklch(88% .07 245); }
+        html[data-theme="dark"] .text-blue-500,
+        html[data-theme="dark"] .text-blue-400 { color: oklch(84% .09 245); }
+        html[data-theme="dark"] .focus\:ring-blue-100:focus { --tw-ring-color: oklch(65% .1 250 / .5); }
+
+        html[data-theme="dark"] .bg-red-50,
+        html[data-theme="dark"] .hover\:bg-red-50:hover { background-color: oklch(40% .055 25); }
+        html[data-theme="dark"] .bg-red-100,
+        html[data-theme="dark"] .hover\:bg-red-100:hover { background-color: oklch(44% .07 25); }
+        html[data-theme="dark"] .border-red-100,
+        html[data-theme="dark"] .border-red-200 { border-color: oklch(58% .1 25); }
+        html[data-theme="dark"] .text-red-700,
+        html[data-theme="dark"] .text-red-600,
+        html[data-theme="dark"] .hover\:text-red-600:hover { color: oklch(89% .07 25); }
+        html[data-theme="dark"] .text-red-500,
+        html[data-theme="dark"] .text-red-400 { color: oklch(83% .11 25); }
+
+        html[data-theme="dark"] .bg-amber-50,
+        html[data-theme="dark"] .bg-amber-100,
+        html[data-theme="dark"] .hover\:bg-amber-100:hover { background-color: oklch(42% .05 75); }
+        html[data-theme="dark"] .border-amber-200 { border-color: oklch(60% .08 80); }
+        html[data-theme="dark"] .text-amber-700,
+        html[data-theme="dark"] .text-amber-600,
+        html[data-theme="dark"] .hover\:text-amber-700:hover { color: oklch(91% .09 80); }
+        html[data-theme="dark"] .text-amber-500 { color: oklch(88% .11 75); }
+
+        html[data-theme="dark"] .bg-green-100 { background-color: oklch(41% .05 155); }
+        html[data-theme="dark"] .border-green-200 { border-color: oklch(57% .07 155); }
+        html[data-theme="dark"] .text-green-700,
+        html[data-theme="dark"] .text-green-600 { color: oklch(89% .09 155); }
+
+        html[data-theme="dark"] .bg-orange-50\/70,
+        html[data-theme="dark"] .bg-orange-100 { background-color: oklch(41% .05 55); }
+        html[data-theme="dark"] .border-orange-100 { border-color: oklch(55% .06 55); }
+        html[data-theme="dark"] .text-orange-700,
+        html[data-theme="dark"] .text-orange-500 { color: oklch(89% .08 55); }
+
+        html[data-theme="dark"] .bg-cyan-50\/70,
+        html[data-theme="dark"] .bg-cyan-100 { background-color: oklch(40% .04 210); }
+        html[data-theme="dark"] .border-cyan-100 { border-color: oklch(55% .05 210); }
+        html[data-theme="dark"] .text-cyan-700,
+        html[data-theme="dark"] .text-cyan-600,
+        html[data-theme="dark"] .text-cyan-500 { color: oklch(89% .06 210); }
+    </style>
+    <!-- THEME:END -->
 </head>
 
 <body>
 
-    <div class="ocean">
-        <svg class="fish-shadow" style="top:8%;width:175px;animation-duration:46s;animation-delay:0s;" viewBox="0 0 550 290"><path d="M42,145 C68,100 130,74 175,72 C202,71 208,47 232,32 C250,18 270,16 286,28 C302,40 306,62 330,72 C358,82 378,108 398,122 L510,40 L458,145 L510,250 L398,168 C372,182 345,204 308,220 C268,238 215,248 175,242 C136,236 80,208 42,145 Z"/></svg>
-        <svg class="fish-shadow" style="top:32%;width:245px;animation-duration:62s;animation-delay:-18s;" viewBox="0 0 550 290"><path d="M42,145 C68,100 130,74 175,72 C202,71 208,47 232,32 C250,18 270,16 286,28 C302,40 306,62 330,72 C358,82 378,108 398,122 L510,40 L458,145 L510,250 L398,168 C372,182 345,204 308,220 C268,238 215,248 175,242 C136,236 80,208 42,145 Z"/></svg>
-        <svg class="fish-shadow" style="top:58%;width:138px;animation-duration:41s;animation-delay:-30s;" viewBox="0 0 550 290"><path d="M42,145 C68,100 130,74 175,72 C202,71 208,47 232,32 C250,18 270,16 286,28 C302,40 306,62 330,72 C358,82 378,108 398,122 L510,40 L458,145 L510,250 L398,168 C372,182 345,204 308,220 C268,238 215,248 175,242 C136,236 80,208 42,145 Z"/></svg>
-        <svg class="fish-shadow" style="top:78%;width:198px;animation-duration:54s;animation-delay:-8s;" viewBox="0 0 550 290"><path d="M42,145 C68,100 130,74 175,72 C202,71 208,47 232,32 C250,18 270,16 286,28 C302,40 306,62 330,72 C358,82 378,108 398,122 L510,40 L458,145 L510,250 L398,168 C372,182 345,204 308,220 C268,238 215,248 175,242 C136,236 80,208 42,145 Z"/></svg>
-        <svg class="fish-shadow" style="top:20%;width:155px;animation-duration:50s;animation-delay:-24s;" viewBox="0 0 550 290"><path d="M42,145 C68,100 130,74 175,72 C202,71 208,47 232,32 C250,18 270,16 286,28 C302,40 306,62 330,72 C358,82 378,108 398,122 L510,40 L458,145 L510,250 L398,168 C372,182 345,204 308,220 C268,238 215,248 175,242 C136,236 80,208 42,145 Z"/></svg>
-        <svg class="leaf-float" style="top:5%;left:8%;width:42px;animation-duration:11s;fill:rgba(16,185,129,0.22);" viewBox="0 0 300 500"><path d="M150,490 C90,450 30,370 25,270 C20,170 75,50 150,15 C225,50 280,170 275,270 C270,370 210,450 150,490 Z"/></svg>
-        <svg class="leaf-float" style="top:18%;left:15%;width:56px;animation-duration:14s;animation-delay:-4s;fill:rgba(6,182,212,0.18);" viewBox="0 0 512 512"><path d="M256 20 C 356 20, 490 140, 490 256 C 490 372, 356 492, 256 492 C 156 492, 22 372, 22 256 C 22 140, 156 20, 256 20 Z"/></svg>
-        <svg class="leaf-float" style="top:30%;left:18%;width:36px;animation-duration:13s;animation-delay:-7s;fill:rgba(52,211,153,0.20);" viewBox="0 0 300 500"><path d="M150,490 C90,450 30,370 25,270 C20,170 75,50 150,15 C225,50 280,170 275,270 C270,370 210,450 150,490 Z"/></svg>
-        <svg class="leaf-float" style="top:44%;left:88%;width:48px;animation-duration:15s;animation-delay:-2s;fill:rgba(20,184,166,0.18);" viewBox="0 0 512 512"><path d="M256 20 C 356 20, 490 140, 490 256 C 490 372, 356 492, 256 492 C 156 492, 22 372, 22 256 C 22 140, 156 20, 256 20 Z"/></svg>
-        <svg class="leaf-float" style="top:60%;left:12%;width:52px;animation-duration:12s;animation-delay:-9s;fill:rgba(16,185,129,0.20);" viewBox="0 0 300 500"><path d="M150,490 C90,450 30,370 25,270 C20,170 75,50 150,15 C225,50 280,170 275,270 C270,370 210,450 150,490 Z"/></svg>
-        <svg class="leaf-float" style="top:72%;left:82%;width:38px;animation-duration:16s;animation-delay:-5s;fill:rgba(6,182,212,0.18);" viewBox="0 0 512 512"><path d="M256 20 C 356 20, 490 140, 490 256 C 490 372, 356 492, 256 492 C 156 492, 22 372, 22 256 C 22 140, 156 20, 256 20 Z"/></svg>
-        <svg class="leaf-float" style="top:82%;left:86%;width:44px;animation-duration:11s;animation-delay:-11s;fill:rgba(52,211,153,0.18);" viewBox="0 0 300 500"><path d="M150,490 C90,450 30,370 25,270 C20,170 75,50 150,15 C225,50 280,170 275,270 C270,370 210,450 150,490 Z"/></svg>
-        <svg class="leaf-float" style="top:50%;left:20%;width:34px;animation-duration:12s;animation-delay:-8s;fill:rgba(6,182,212,0.16);" viewBox="0 0 512 512"><path d="M256 20 C 356 20, 490 140, 490 256 C 490 372, 356 492, 256 492 C 156 492, 22 372, 22 256 C 22 140, 156 20, 256 20 Z"/></svg>
+    <!-- ══ Sidebar (fixed; a drawer below 1024 px) — only pages that exist ══ -->
+    <aside id="sidebar" class="sidebar" aria-label="主選單">
+        <div class="flex items-center gap-2 px-5 py-6 shrink-0">
+            <span class="brand-mark" aria-hidden="true"><svg viewBox="20 22 160 238" fill="none" stroke="currentColor" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"><path d="M28 252 V102 A72 72 0 0 1 172 102 V252 Z"/><path d="M36 168 q8 -6 16 0 t16 0 t16 0 t16 0 t16 0 t16 0 t16 0 t16 0"/><path d="M100 168 V94"/><path d="M100 146 C92 129 78 117 62 114 C67 131 82 144 100 146 Z"/><path d="M100 124 C108 107 122 95 138 92 C133 109 118 122 100 124 Z"/><path d="M100 94 C91 84 91 72 100 62 C109 72 109 84 100 94 Z"/><path d="M72 212 C84 196 112 194 132 212 C112 230 84 228 72 212 Z"/><path d="M72 212 L58 200 Q63 212 58 224 Z"/></svg></span>
+            <div>
+                <div class="brand-word">Aquatic</div>
+                <div class="text-xs leading-tight opacity-90">Smart Aquaponics Lab<br>TCU</div>
+            </div>
+        </div>
+        <nav class="flex-1 min-h-0 overflow-y-auto px-3 space-y-1">
+            <a href="/" class="nav-item" data-nav="home"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 21v-8a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v8"/><path d="M3 10a2 2 0 0 1 .709-1.528l7-6a2 2 0 0 1 2.582 0l7 6A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>首頁</a>
+            <a href="/personnel" class="nav-item" data-nav="personnel"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><path d="M16 3.128a4 4 0 0 1 0 7.744"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><circle cx="9" cy="7" r="4"/></svg>人員管制管理</a>
+            <a href="/history" class="nav-item" data-nav="history"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l4 2"/></svg>進出歷史紀錄</a>
+            <a href="/test" class="nav-item" data-nav="test"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="8" height="4" x="8" y="2" rx="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><path d="m9 14 2 2 4-4"/></svg>進出測試</a>
+            <a href="/cameras" class="nav-item" data-nav="cameras"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z"/><circle cx="12" cy="13" r="3"/></svg>攝影機設定</a>
+            <a href="/tank/1" class="nav-item" data-nav="tank1"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22a7 7 0 0 0 7-7c0-2-1-3.9-3-5.5s-3.5-4-4-6.5c-.5 2.5-2 4.9-4 6.5C6 11.1 5 13 5 15a7 7 0 0 0 7 7z"/></svg>魚缸 1</a>
+            <a href="/tank/2" class="nav-item" data-nav="tank2"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22a7 7 0 0 0 7-7c0-2-1-3.9-3-5.5s-3.5-4-4-6.5c-.5 2.5-2 4.9-4 6.5C6 11.1 5 13 5 15a7 7 0 0 0 7 7z"/></svg>魚缸 2</a>
+            <a href="/tank/3" class="nav-item" data-nav="tank3"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22a7 7 0 0 0 7-7c0-2-1-3.9-3-5.5s-3.5-4-4-6.5c-.5 2.5-2 4.9-4 6.5C6 11.1 5 13 5 15a7 7 0 0 0 7 7z"/></svg>魚缸 3</a>
+            <div class="nav-sep"></div>
+            <a href="/register" class="nav-item" title="為新成員建立登入帳號"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M19 8v6"/><path d="M22 11h-6"/></svg>新增帳號</a>
+            <a href="/logout" class="nav-item" title="登出"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m16 17 5-5-5-5"/><path d="M21 12H9"/><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/></svg>登出</a>
+        </nav>
+        <div class="px-5 pt-4 pb-6 text-center shrink-0">
+            <div class="font-bold">慈濟大學</div>
+            <div class="text-xs opacity-90">TzuChi University</div>
+            <div class="mt-3 text-sm tracking-widest opacity-90">科技 × 永續 × 未來</div>
+        </div>
+    </aside>
+    <div id="nav-backdrop" class="backdrop hidden" onclick="toggleNav(false)"></div>
+
+    <div class="main-col">
+        <div class="px-4 pt-4 pb-8 lg:px-6 lg:pt-6">
+            <header class="flex items-center gap-3">
+                <button type="button" class="menu-btn icon-btn -ml-1" onclick="toggleNav(true)" aria-label="開啟選單"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5h16"/><path d="M4 12h16"/><path d="M4 19h16"/></svg></button>
+                <div class="flex min-w-0 items-center gap-2 text-base font-medium t-muted">
+                    <svg class="w-5 h-5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 21v-8a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v8"/><path d="M3 10a2 2 0 0 1 .709-1.528l7-6a2 2 0 0 1 2.582 0l7 6A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg><a href="/" class="hover:underline">首頁</a> <span>/</span> <span id="crumb-current" class="truncate" style="color: var(--fg)">魚缸</span>
+                </div>
+                <div class="ml-auto flex items-center gap-2 text-sm">
+                    <svg class="w-4 h-4 t-primary hidden md:block" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 2v4"/><path d="M16 2v4"/><rect width="18" height="18" x="3" y="4" rx="2"/><path d="M3 10h18"/></svg>
+                    <span id="clock-date" class="hidden md:inline"></span>
+                    <b id="clock-time" class="tabular-nums"></b>
+                    <button type="button" class="theme-toggle icon-btn" onclick="toggleTheme()" aria-pressed="false" aria-label="深色模式" title="切換為深色模式"><svg class="ic-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg><svg class="ic-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/></svg></button>
+                </div>
+            </header>
+
+            <div class="mt-4 flex flex-wrap items-end justify-between gap-4">
+                <div class="flex min-w-0 items-center gap-3">
+                    <span class="title-ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6.5 12c.94-3.46 4.94-6 8.5-6 3.56 0 6.06 2.54 7 6-.94 3.47-3.44 6-7 6s-7.56-2.53-8.5-6Z"/><path d="M18 12v.5"/><path d="M16 17.93a9.77 9.77 0 0 1 0-11.86"/><path d="M7 10.67C7 8 5.58 5.97 2.73 5.5c-1 1.5-1 5 .23 6.5-1.24 1.5-1.24 5-.23 6.5C5.58 18.03 7 16 7 13.33"/></svg></span>
+                    <div class="min-w-0">
+                        <h1 id="page-title" class="text-3xl sm:text-4xl font-black">魚缸 -</h1>
+                        <p class="text-base t-muted">水質即時數值與歷史趨勢</p>
+                    </div>
+                </div>
+                <span class="upd-pill"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/></svg>最後更新 <b id="last-update">--</b></span>
+            </div>
+
+            <section class="mt-5 grid grid-cols-3 gap-2 sm:gap-4">
+                <div id="card-temp" class="metric-card glass-card">
+                    <div class="mc-head"><span class="mc-ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 4v10.54a4 4 0 1 1-4 0V4a2 2 0 0 1 4 0Z"/></svg></span><span class="text-base font-bold">水溫</span><span id="status-temp" class="pill off ml-auto">--</span></div>
+                    <div class="mc-val"><span id="val-temp">--</span><span class="mc-unit">°C</span></div>
+                    <div class="mc-sub" data-std="temp">標準值 22 – 27 °C</div>
+                </div>
+                <div id="card-ph" class="metric-card glass-card">
+                    <div class="mc-head"><span class="mc-ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2v6a2 2 0 0 0 .245.96l5.51 10.08A2 2 0 0 1 18 22H6a2 2 0 0 1-1.755-2.96l5.51-10.08A2 2 0 0 0 10 8V2"/><path d="M6.453 15h11.094"/><path d="M8.5 2h7"/></svg></span><span class="text-base font-bold">pH</span><span id="status-ph" class="pill off ml-auto">--</span></div>
+                    <div class="mc-val"><span id="val-ph">--</span></div>
+                    <div class="mc-sub" data-std="ph">標準值 6.5 – 7.5</div>
+                </div>
+                <div id="card-do" class="metric-card glass-card">
+                    <div class="mc-head"><span class="mc-ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12.8 19.6A2 2 0 1 0 14 16H2"/><path d="M17.5 8a2.5 2.5 0 1 1 2 4H2"/><path d="M9.8 4.4A2 2 0 1 1 11 8H2"/></svg></span><span class="text-base font-bold">溶氧</span><span id="status-do" class="pill off ml-auto">--</span></div>
+                    <div class="mc-val"><span id="val-do">--</span><span class="mc-unit">mg/L</span></div>
+                    <div class="mc-sub" data-std="do">標準值 6.0 – 8.0 mg/L</div>
+                </div>
+            </section>
+
+            <section class="panel mt-4 p-4 sm:p-5">
+                <div class="mb-4 flex flex-wrap items-center gap-3">
+                    <svg class="h-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 3v16a2 2 0 0 0 2 2h16"/><path d="m19 9-5 5-4-4-3 3"/></svg>
+                    <h2 class="p-title">歷史趨勢</h2>
+                    <span class="hidden text-xs t-muted sm:inline">紅色虛線 = 標準值上下限</span>
+                    <div class="seg ml-auto" role="group" aria-label="時間範圍">
+                        <button type="button" class="time-btn" onclick="setRange(1, this)">1 小時</button>
+                        <button type="button" class="time-btn" onclick="setRange(6, this)">6 小時</button>
+                        <button type="button" class="time-btn active" onclick="setRange(24, this)">24 小時</button>
+                        <button type="button" class="time-btn" onclick="setRange(168, this)">7 天</button>
+                    </div>
+                </div>
+                <div class="grid grid-cols-1 gap-4 xl:grid-cols-3">
+                    <div class="item p-4">
+                        <div class="mb-3 flex items-center justify-between gap-2">
+                            <h3 class="flex items-center gap-2 font-bold"><svg class="w-5 h-5 t-primary" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 4v10.54a4 4 0 1 1-4 0V4a2 2 0 0 1 4 0Z"/></svg>水溫</h3>
+                            <span class="text-xs t-muted" data-std="temp">標準值 22 – 27 °C</span>
+                        </div>
+                        <div class="relative h-56">
+                            <canvas id="chart-temp"></canvas>
+                            <div id="no-data-temp" class="hidden absolute inset-0 flex items-center justify-center text-slate-400 text-sm">尚無數據</div>
+                        </div>
+                    </div>
+                    <div class="item p-4">
+                        <div class="mb-3 flex items-center justify-between gap-2">
+                            <h3 class="flex items-center gap-2 font-bold"><svg class="w-5 h-5 t-primary" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2v6a2 2 0 0 0 .245.96l5.51 10.08A2 2 0 0 1 18 22H6a2 2 0 0 1-1.755-2.96l5.51-10.08A2 2 0 0 0 10 8V2"/><path d="M6.453 15h11.094"/><path d="M8.5 2h7"/></svg>pH</h3>
+                            <span class="text-xs t-muted" data-std="ph">標準值 6.5 – 7.5</span>
+                        </div>
+                        <div class="relative h-56">
+                            <canvas id="chart-ph"></canvas>
+                            <div id="no-data-ph" class="hidden absolute inset-0 flex items-center justify-center text-slate-400 text-sm">尚無數據</div>
+                        </div>
+                    </div>
+                    <div class="item p-4">
+                        <div class="mb-3 flex items-center justify-between gap-2">
+                            <h3 class="flex items-center gap-2 font-bold"><svg class="w-5 h-5 t-primary" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12.8 19.6A2 2 0 1 0 14 16H2"/><path d="M17.5 8a2.5 2.5 0 1 1 2 4H2"/><path d="M9.8 4.4A2 2 0 1 1 11 8H2"/></svg>溶氧量（DO）</h3>
+                            <span class="text-xs t-muted" data-std="do">標準值 6.0 – 8.0 mg/L</span>
+                        </div>
+                        <div class="relative h-56">
+                            <canvas id="chart-do"></canvas>
+                            <div id="no-data-do" class="hidden absolute inset-0 flex items-center justify-center text-slate-400 text-sm">尚無數據</div>
+                        </div>
+                    </div>
+                </div>
+            </section>
+        </div>
     </div>
 
-    <header class="glass-header sticky top-0 z-50 px-6 py-4 shadow-sm">
-        <div class="max-w-6xl mx-auto flex items-center justify-between gap-2">
-            <div class="flex items-center space-x-2 sm:space-x-4">
-                <button onclick="window.location.href='/'"
-                    class="flex items-center gap-1 bg-white/80 hover:bg-white px-3 py-2 rounded-xl shadow-sm border border-slate-200 text-slate-700 font-semibold transition text-sm whitespace-nowrap">
-                    ← 返回
-                </button>
-                <div class="w-9 h-9 sm:w-10 sm:h-10 bg-blue-600 rounded-xl flex items-center justify-center text-white shadow-md flex-shrink-0">
-                    <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                        <path d="M2 12c5-5 15-5 20 0-5 5-15 5-20 0z"/>
-                        <path d="M12 2v10M17 7l-5 5"/>
-                    </svg>
-                </div>
-                <div class="min-w-0">
-                    <h1 class="text-base sm:text-xl font-bold text-slate-800 leading-tight" id="page-title">魚缸 -</h1>
-                    <div class="text-xs font-medium text-slate-500 hidden sm:block">智慧監控系統</div>
-                </div>
-            </div>
-            <div class="text-right hidden sm:block">
-                <div id="clock-date" class="text-xs text-slate-500 font-medium"></div>
-                <div id="clock-time" class="text-lg font-bold text-slate-800"></div>
-            </div>
-        </div>
-    </header>
-
-    <main class="max-w-6xl mx-auto p-6 space-y-6 mt-4">
-
-        <!-- 當前數值 -->
-        <div class="grid grid-cols-1 md:grid-cols-3 gap-5">
-            <div id="card-ph" class="glass-card rounded-3xl p-6 shadow-xl border border-white/50">
-                <div class="flex items-center justify-between mb-3">
-                    <div class="text-4xl">🧪</div>
-                    <div class="text-right">
-                        <div class="text-4xl font-black" id="val-ph">--</div>
-                        <div class="text-sm font-medium opacity-80">pH</div>
-                    </div>
-                </div>
-                <div class="flex items-center justify-between">
-                    <span class="text-xs opacity-70">標準值 6.5 – 7.5</span>
-                    <span id="status-ph" class="text-xs font-bold px-2 py-0.5 rounded-full bg-white/30">--</span>
-                </div>
-            </div>
-
-            <div id="card-temp" class="glass-card rounded-3xl p-6 shadow-xl border border-white/50">
-                <div class="flex items-center justify-between mb-3">
-                    <div class="text-4xl">🌡️</div>
-                    <div class="text-right">
-                        <div class="text-4xl font-black" id="val-temp">--</div>
-                        <div class="text-sm font-medium opacity-80">°C</div>
-                    </div>
-                </div>
-                <div class="flex items-center justify-between">
-                    <span class="text-xs opacity-70">標準值 22 – 27 °C</span>
-                    <span id="status-temp" class="text-xs font-bold px-2 py-0.5 rounded-full bg-white/30">--</span>
-                </div>
-            </div>
-
-            <div id="card-do" class="glass-card rounded-3xl p-6 shadow-xl border border-white/50">
-                <div class="flex items-center justify-between mb-3">
-                    <div class="text-4xl">💧</div>
-                    <div class="text-right">
-                        <div class="text-4xl font-black" id="val-do">--</div>
-                        <div class="text-sm font-medium opacity-80">mg/L</div>
-                    </div>
-                </div>
-                <div class="flex items-center justify-between">
-                    <span class="text-xs opacity-70">標準值 6.0 – 8.0 mg/L</span>
-                    <span id="status-do" class="text-xs font-bold px-2 py-0.5 rounded-full bg-white/30">--</span>
-                </div>
-            </div>
-        </div>
-
-        <!-- 最後更新 + 時間範圍選擇 -->
-        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <div class="text-sm text-slate-500">
-                🕐 最後更新：<span id="last-update" class="font-semibold text-slate-700">--</span>
-            </div>
-            <div class="flex gap-2">
-                <button class="time-btn text-sm font-semibold px-4 py-1.5 rounded-xl shadow-sm border border-slate-200" onclick="setRange(1, this)">1 小時</button>
-                <button class="time-btn text-sm font-semibold px-4 py-1.5 rounded-xl shadow-sm border border-slate-200" onclick="setRange(6, this)">6 小時</button>
-                <button class="time-btn active text-sm font-semibold px-4 py-1.5 rounded-xl shadow-sm border border-slate-200" onclick="setRange(24, this)">24 小時</button>
-                <button class="time-btn text-sm font-semibold px-4 py-1.5 rounded-xl shadow-sm border border-slate-200" onclick="setRange(168, this)">7 天</button>
-            </div>
-        </div>
-
-        <!-- 圖表 -->
-        <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
-
-            <!-- pH 圖表 -->
-            <div class="glass-card rounded-3xl p-5 shadow-xl border border-white/50">
-                <div class="flex items-center justify-between mb-4">
-                    <h3 class="font-bold text-slate-800 flex items-center gap-2">🧪 pH</h3>
-                    <span class="text-xs text-slate-400 font-medium">標準值 6.5 – 7.5</span>
-                </div>
-                <div class="relative h-52">
-                    <canvas id="chart-ph"></canvas>
-                    <div id="no-data-ph" class="hidden absolute inset-0 flex items-center justify-center text-slate-400 text-sm">尚無數據</div>
-                </div>
-            </div>
-
-            <!-- 溫度圖表 -->
-            <div class="glass-card rounded-3xl p-5 shadow-xl border border-white/50">
-                <div class="flex items-center justify-between mb-4">
-                    <h3 class="font-bold text-slate-800 flex items-center gap-2">🌡️ 溫度</h3>
-                    <span class="text-xs text-slate-400 font-medium">標準值 22 – 27 °C</span>
-                </div>
-                <div class="relative h-52">
-                    <canvas id="chart-temp"></canvas>
-                    <div id="no-data-temp" class="hidden absolute inset-0 flex items-center justify-center text-slate-400 text-sm">尚無數據</div>
-                </div>
-            </div>
-
-            <!-- DO 圖表 -->
-            <div class="glass-card rounded-3xl p-5 shadow-xl border border-white/50">
-                <div class="flex items-center justify-between mb-4">
-                    <h3 class="font-bold text-slate-800 flex items-center gap-2">💧 溶氧量（DO）</h3>
-                    <span class="text-xs text-slate-400 font-medium">標準值 6.0 – 8.0 mg/L</span>
-                </div>
-                <div class="relative h-52">
-                    <canvas id="chart-do"></canvas>
-                    <div id="no-data-do" class="hidden absolute inset-0 flex items-center justify-center text-slate-400 text-sm">尚無數據</div>
-                </div>
-            </div>
-
-        </div>
-
-    </main>
+    <script>
+        // --- 側邊選單（< 1024 px 為抽屜）、時鐘（與首頁相同）---
+        function toggleNav(open) {
+            const sb = document.getElementById('sidebar'), bd = document.getElementById('nav-backdrop');
+            if (!sb || !bd) return;
+            sb.classList.toggle('open', open);
+            bd.classList.toggle('hidden', !open);
+        }
+        document.addEventListener('keydown', e => { if (e.key === 'Escape') toggleNav(false); });
+        window.addEventListener('resize', () => { if (window.innerWidth >= 1024) toggleNav(false); });
+        (function shellClock() {
+            const now = new Date(), d = document.getElementById('clock-date'), t = document.getElementById('clock-time');
+            if (d) d.innerText = now.toLocaleDateString('zh-TW', { year: 'numeric', month: 'long', day: 'numeric', weekday: 'short' });
+            if (t) t.innerText = now.toLocaleTimeString('zh-TW', { hour12: false });
+            setTimeout(shellClock, 1005 - now.getMilliseconds());
+        })();
+    </script>
 
     <script>
         // --- 從 URL 取得魚缸編號 ---
         const tankId = parseInt(window.location.pathname.split('/').pop()) || 1;
         document.title = `魚缸 ${tankId} - AQUATIC`;
-        document.getElementById('page-title').innerText = `🐠 魚缸 ${tankId}`;
-
-        // --- 時鐘 ---
-        function updateClock() {
-            const now = new Date();
-            document.getElementById('clock-date').innerText = now.toLocaleDateString('zh-TW', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' });
-            document.getElementById('clock-time').innerText = now.toLocaleTimeString('zh-TW', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
-        }
-        setInterval(updateClock, 1000);
-        updateClock();
+        document.getElementById('page-title').innerText = `魚缸 ${tankId}`;
+        document.getElementById('crumb-current').innerText = `魚缸 ${tankId}`;
+        document.querySelectorAll('#sidebar [data-nav]').forEach(a => {
+            const on = a.dataset.nav === `tank${tankId}`;
+            a.classList.toggle('active', on);
+            if (on) a.setAttribute('aria-current', 'page');
+        });
 
         // --- 感測器設定 ---
         const SENSORS = {
@@ -227,7 +507,7 @@
             do:   { key: 'DO_mgl',        min: 6.0, max: 8.0, cardId: 'card-do',   normalClass: 'water-gradient', valId: 'val-do',   statusId: 'status-do'   },
         };
 
-        function applyCardState(name, value) {
+        function applyCardState(name, value, stale) {
             const cfg  = SENSORS[name];
             const card = document.getElementById(cfg.cardId);
             const stat = document.getElementById(cfg.statusId);
@@ -235,19 +515,33 @@
 
             card.classList.remove('plant-gradient', 'fish-gradient', 'water-gradient', 'bg-danger', 'glass-card');
 
-            if (isNaN(v) || v === 0) {
+            if (stale) {
+                card.classList.add('glass-card');
+                stat.innerText = '離線';
+                stat.className = 'pill off ml-auto';
+            } else if (isNaN(v) || v === 0) {
                 card.classList.add('glass-card');
                 stat.innerText = '--';
-                stat.className = 'text-xs font-bold px-2 py-0.5 rounded-full bg-slate-100 text-slate-400';
+                stat.className = 'pill off ml-auto';
             } else if (v < cfg.min || v > cfg.max) {
                 card.classList.add('bg-danger');
-                stat.innerText = '⚠️ 超出標準';
-                stat.className = 'text-xs font-bold px-2 py-0.5 rounded-full bg-white/30 text-white';
+                stat.innerText = v > cfg.max ? '偏高' : '偏低';
+                stat.className = 'pill bad ml-auto';
             } else {
                 card.classList.add(cfg.normalClass);
-                stat.innerText = '✓ 正常';
-                stat.className = 'text-xs font-bold px-2 py-0.5 rounded-full bg-white/30';
+                stat.innerText = '正常';
+                stat.className = 'pill ok ml-auto';
             }
+        }
+
+        // Flask 把資料庫的本地時間送成 "Mon, 26 Oct 2026 03:10:42 GMT"；直接 new Date() 會被當成 UTC → 台灣多 8 小時
+        const MONTHS = 'JanFebMarAprMayJunJulAugSepOctNovDec';
+        function parseServerTime(s) {
+            if (!s) return null;
+            const m = /(\d{1,2}) ([A-Z][a-z]{2}) (\d{4}) (\d{1,2}):(\d{2}):(\d{2})/.exec(s);
+            if (m) return new Date(+m[3], MONTHS.indexOf(m[2]) / 3, +m[1], +m[4], +m[5], +m[6]);
+            const d = new Date(String(s).replace(/\//g, '-').replace(' ', 'T'));
+            return isNaN(d) ? null : d;
         }
 
         // --- 圖表實例 ---
@@ -328,7 +622,11 @@
                                 maxRotation: 0,
                                 callback(val, i) {
                                     const d = new Date(this.getLabelForValue(val));
-                                    return isNaN(d) ? '' : d.toLocaleTimeString('zh-TW', { hour: '2-digit', minute: '2-digit' });
+                                    if (isNaN(d)) return '';
+                                    // 7 天範圍只顯示時間會看不出是哪一天
+                                    return currentRange > 24
+                                        ? d.toLocaleDateString('zh-TW', { month: '2-digit', day: '2-digit' })
+                                        : d.toLocaleTimeString('zh-TW', { hour: '2-digit', minute: '2-digit', hour12: false });
                                 }
                             },
                             grid: { color: 'rgba(148,163,184,0.15)' },
@@ -358,13 +656,14 @@
                 document.getElementById('val-temp').innerText = temp;
                 document.getElementById('val-do').innerText   = doV;
 
-                applyCardState('ph',   ph);
-                applyCardState('temp', temp);
-                applyCardState('do',   doV);
+                applyCardState('ph',   ph,   data.stale);
+                applyCardState('temp', temp, data.stale);
+                applyCardState('do',   doV,  data.stale);
 
-                if (data.timestamp) {
-                    const t = new Date(data.timestamp).toLocaleString('zh-TW');
-                    document.getElementById('last-update').innerText = t;
+                const t = parseServerTime(data.timestamp);
+                if (t) {
+                    const txt = t.toLocaleString('zh-TW', { hour12: false });
+                    document.getElementById('last-update').innerText = data.stale ? `離線 · 最後資料 ${txt}` : txt;
                 }
             } catch (e) { console.error('Current fetch error:', e); }
         }
@@ -381,9 +680,9 @@
                 const tempVals = rows.map(r => parseFloat(r.Temperature_C) || null);
                 const doVals   = rows.map(r => parseFloat(r.DO_mgl)        || null);
 
-                buildChart('chart-ph',   'pH',    '#10b981', 6.5, 7.5, labels, phVals);
-                buildChart('chart-temp', '溫度',  '#3b82f6', 22,  27,  labels, tempVals);
-                buildChart('chart-do',   'DO',    '#0ea5e9', 6.0, 8.0, labels, doVals);
+                buildChart('chart-ph',   'pH',    '#10b981', SENSORS.ph.min,   SENSORS.ph.max,   labels, phVals);
+                buildChart('chart-temp', '溫度',  '#3b82f6', SENSORS.temp.min, SENSORS.temp.max, labels, tempVals);
+                buildChart('chart-do',   'DO',    '#0ea5e9', SENSORS.do.min,   SENSORS.do.max,   labels, doVals);
             } catch (e) { console.error('History fetch error:', e); }
         }
 
@@ -396,7 +695,32 @@
             fetchHistory(hours);
         }
 
+        // --- 標準範圍: the ⚙ values saved on the server for this tank (/api/tank-ranges, 2026-11-17); the numbers in
+        //     SENSORS above stay as the fallback when nothing is saved or the server cannot be reached ---
+        async function loadTankRanges() {
+            try {
+                const res = await fetch('/api/tank-ranges');
+                if (!res.ok) return false;
+                const e = ((await res.json()).tanks || {})[tankId];
+                if (!e) return false;
+                let changed = false;
+                for (const m of ['ph', 'temp', 'do']) {
+                    if (SENSORS[m].min !== e[m][0] || SENSORS[m].max !== e[m][1]) changed = true;
+                    SENSORS[m].min = e[m][0]; SENSORS[m].max = e[m][1];
+                }
+                const f = (m, v) => m === 'temp' && Number.isInteger(v) ? v : v.toFixed(1);
+                const unit = { temp: ' °C', ph: '', do: ' mg/L' };
+                for (const m of ['ph', 'temp', 'do'])
+                    document.querySelectorAll(`[data-std="${m}"]`).forEach(el => {
+                        el.textContent = `標準值 ${f(m, SENSORS[m].min)} – ${f(m, SENSORS[m].max)}${unit[m]}`;
+                    });
+                return changed;
+            } catch (_) { return false; }
+        }
+
         // --- 初始化與自動更新 ---
+        loadTankRanges().then(changed => { if (changed) { fetchCurrent(); fetchHistory(currentRange); } });
+        setInterval(() => loadTankRanges().then(changed => { if (changed) { fetchCurrent(); fetchHistory(currentRange); } }), 60000);
         fetchCurrent();
         fetchHistory(currentRange);
         setInterval(fetchCurrent, 5000);
